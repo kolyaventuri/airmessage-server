@@ -19,22 +19,27 @@ jobs:
       - name: Run unit tests
         run: >-
           xcodebuild -project AirMessage.xcodeproj -scheme AirMessage
-          -derivedDataPath build -destination 'platform=macOS' -disableAutomaticPackageResolution
+          -derivedDataPath build -destination 'platform=macOS,arch=arm64' -disableAutomaticPackageResolution
           -configuration Debug test
+      # Pass ARCHS through to Swift package targets as well as the app.
       - name: Build release
         run: >-
           xcodebuild -project AirMessage.xcodeproj -scheme AirMessage
           -derivedDataPath build -destination 'generic/platform=macOS' -disableAutomaticPackageResolution
-          -configuration Release build
-      - name: Verify universal app and Release permissions
+          -configuration Release ARCHS=arm64 build
+      - name: Verify Apple silicon app and Release permissions
         run: |
           app=build/Build/Products/Release/AirMessage.app
           codesign --verify --deep --strict "$app"
           python3 - "$app" <<'PY'
           import plistlib, subprocess, sys
-          app = sys.argv[1]
-          archs = subprocess.check_output(["lipo", "-archs", app + "/Contents/MacOS/AirMessage"])
-          assert {b"arm64", b"x86_64"} <= set(archs.split())
+          from pathlib import Path
+          app = Path(sys.argv[1])
+          binaries = [app / "Contents/MacOS/AirMessage"]
+          binaries.extend(f / f.stem for f in app.rglob("*.framework"))
+          for binary in binaries:
+              archs = subprocess.check_output(["lipo", "-archs", binary], text=True).split()
+              assert archs == ["arm64"], f"{binary} has unexpected architectures {archs}"
           raw = subprocess.check_output(["codesign", "--display", "--entitlements", "-", "--xml", app])
           entitlements = plistlib.loads(raw)
           assert entitlements.get("com.apple.security.automation.apple-events")

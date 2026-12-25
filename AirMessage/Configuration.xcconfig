@@ -1,3 +1,6 @@
+// The app and its test host target Apple silicon in every configuration.
+ARCHS = arm64
+
 // Local builds are ad hoc signed and use their own preferences and Keychain service.
 AIR_MESSAGE_BUNDLE_ID = co.kolya.AirMessageServer
 CODE_SIGN_IDENTITY = -

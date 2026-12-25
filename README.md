@@ -10,7 +10,7 @@ AirMessage Server runs in the Mac menu bar and connects AirMessage clients to Me
 
 ## What changed in this fork
 
-The [October 2022 baseline](https://github.com/airmessage/airmessage-server/commit/0cb840029046661da408814e1e1189575919177a) targeted Xcode 13, used a manual OpenSSL 3.0.5 build and depended on a WebSocket fork for older Macs. This fork targets **macOS 12 or later** and uses CryptoKit, CommonCrypto, URLSession and the system zlib. It keeps the AirMessage 5.5 packet format and Connect protocol 1.
+The [October 2022 baseline](https://github.com/airmessage/airmessage-server/commit/0cb840029046661da408814e1e1189575919177a) targeted Xcode 13, used a manual OpenSSL 3.0.5 build and depended on a WebSocket fork for older Macs. This fork requires **a Mac with Apple silicon running macOS 12 or later** and uses CryptoKit, CommonCrypto, URLSession and the system zlib. It keeps the AirMessage 5.5 packet format and Connect protocol 1.
 
 Direct connections work without service credentials. Connect, crash reporting and update checks are disabled by default. The app uses its own bundle identifier, `co.kolya.AirMessageServer`, with separate preferences, application support files and Keychain entries. Set up the fork separately if you previously used the upstream app.
 
@@ -18,16 +18,16 @@ Direct connections work without service credentials. Connect, crash reporting an
 
 Open `AirMessage.xcodeproj` in Xcode and select the shared **AirMessage** scheme. The project was tested with Xcode 27 and Swift 6.4 in Swift 5 language mode. The test target requires macOS 14 or later. Xcode downloads the Swift packages on the first build using the versions in [Package.resolved](AirMessage.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved).
 
-From the repository root, run the tests and build a universal Release app for Apple silicon and Intel.
+From the repository root, run the tests and build the Release app. Both configurations target `arm64` only.
 
 ```sh
 xcodebuild -project AirMessage.xcodeproj -scheme AirMessage \
   -derivedDataPath build -disableAutomaticPackageResolution \
-  -destination 'platform=macOS' -configuration Debug test
+  -destination 'platform=macOS,arch=arm64' -configuration Debug test
 
 xcodebuild -project AirMessage.xcodeproj -scheme AirMessage \
   -derivedDataPath build -disableAutomaticPackageResolution \
-  -destination 'generic/platform=macOS' -configuration Release build
+  -destination 'generic/platform=macOS' -configuration Release ARCHS=arm64 build
 ```
 
 The app is at `build/Build/Products/Release/AirMessage.app`. Local builds use ad hoc signing. For a persistent installation, choose a stable signing identity and place the app in its final location before granting permissions. Rebuilding with ad hoc signing can require granting access again.
@@ -64,4 +64,4 @@ UPDATE_BASE_URL = https:/$()/updates.example.org/airmessage
 
 The test host skips normal server startup. Tests use synthetic Messages databases and attachments, known protocol fixtures and a loopback TCP listener. They do not require a Messages account or service credentials.
 
-Before distributing a build, test with a dedicated Mac account and a compatible client. Check permission prompts, history sync, direct and existing-group sends, attachments and reconnects. Test on the oldest supported macOS and on Intel hardware. Exercise any enabled relay, FaceTime and update settings separately, then sign and notarize the release.
+Before distributing a build, test with a dedicated Mac account and a compatible client. Check permission prompts, history sync, direct and existing-group sends, attachments and reconnects. Include the oldest supported macOS in testing. Exercise any enabled relay, FaceTime and update settings separately, then sign and notarize the release.
