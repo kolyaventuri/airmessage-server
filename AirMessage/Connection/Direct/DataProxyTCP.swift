@@ -6,14 +6,10 @@
 //
 
 import Foundation
-import Sentry
 
 class DataProxyTCP: DataProxy {
 	weak var delegate: DataProxyDelegate?
 	
-	let name = "Direct"
-	let requiresPersistence = true
-	let supportsPushNotifications = false
 	private var connectionsMap: [Int32: ClientConnectionTCP] = [:]
 	var connections: [ClientConnection] { Array(connectionsMap.values) }
 	let connectionsLock = ReadWriteLock()
@@ -57,7 +53,7 @@ class DataProxyTCP: DataProxy {
 			return
 		}
 		guard let port = UInt16(exactly: serverPort) else {
-			delegate?.dataProxy(self, didStopWithState: .errorTCPPort, isRecoverable: false)
+			delegate?.dataProxy(self, didStopWithState: .errorTCPPort)
 			return
 		}
 		
@@ -68,7 +64,7 @@ class DataProxyTCP: DataProxy {
 			guard socketFD != -1 else {
 				LogManager.log("Failed to create socket: \(errno)", level: .error)
 				
-				delegate?.dataProxy(self, didStopWithState: .errorTCPPort, isRecoverable: false)
+				delegate?.dataProxy(self, didStopWithState: .errorTCPPort)
 				return
 			}
 			socketHandle = FileHandle(fileDescriptor: socketFD, closeOnDealloc: true)
@@ -80,7 +76,7 @@ class DataProxyTCP: DataProxy {
 		guard setOptResult == 0 else {
 			LogManager.log("Failed to set socket opt: \(errno)", level: .error)
 			
-			delegate?.dataProxy(self, didStopWithState: .errorTCPPort, isRecoverable: false)
+			delegate?.dataProxy(self, didStopWithState: .errorTCPPort)
 			return
 		}
 		
@@ -89,7 +85,7 @@ class DataProxyTCP: DataProxy {
 		let flags = fcntl(socketHandle.fileDescriptor, F_GETFL)
 		guard flags != -1, fcntl(socketHandle.fileDescriptor, F_SETFL, flags | O_NONBLOCK) != -1 else {
 			LogManager.log("Failed to configure listener: \(errno)", level: .error)
-			delegate?.dataProxy(self, didStopWithState: .errorTCPPort, isRecoverable: false)
+			delegate?.dataProxy(self, didStopWithState: .errorTCPPort)
 			return
 		}
 
@@ -107,7 +103,7 @@ class DataProxyTCP: DataProxy {
 		guard bindResult == 0 else {
 			LogManager.log("Failed to bind socket: \(errno) on port \(serverPort)", level: .error)
 			
-			delegate?.dataProxy(self, didStopWithState: .errorTCPPort, isRecoverable: false)
+			delegate?.dataProxy(self, didStopWithState: .errorTCPPort)
 			return
 		}
 		
@@ -116,7 +112,7 @@ class DataProxyTCP: DataProxy {
 		guard listenResult == 0 else {
 			LogManager.log("Failed to listen socket: \(errno)", level: .error)
 			
-			delegate?.dataProxy(self, didStopWithState: .errorTCPPort, isRecoverable: false)
+			delegate?.dataProxy(self, didStopWithState: .errorTCPPort)
 			return
 		}
 		
@@ -204,7 +200,7 @@ class DataProxyTCP: DataProxy {
 			client.stop()
 		}
 		NotificationNames.postUpdateConnectionCount(0)
-		delegate?.dataProxy(self, didStopWithState: state, isRecoverable: false)
+		delegate?.dataProxy(self, didStopWithState: state)
 	}
 
 	deinit {
@@ -223,7 +219,6 @@ class DataProxyTCP: DataProxy {
 					preparedData = try networkEncrypt(data: data)
 				} catch {
 					LogManager.log("Failed to encrypt network message: \(error)", level: .error)
-					SentrySDK.capture(error: error)
 					return
 				}
 			} else {
@@ -253,10 +248,6 @@ class DataProxyTCP: DataProxy {
 			//Invoke the sent callback
 			onSent?()
 		}
-	}
-	
-	func send(pushNotification data: Data, version: Int) {
-		//Not supported
 	}
 	
 	func disconnect(client: ClientConnection) {

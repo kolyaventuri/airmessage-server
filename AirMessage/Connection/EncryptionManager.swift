@@ -31,6 +31,7 @@ func generateSecureData(count: Int) throws -> Data {
 
 /// PBKDF2 parameters are part of the protocol shared with Android and web clients.
 private func deriveKey(password: String, salt: Data) throws -> SymmetricKey {
+	guard !password.isEmpty else { throw EncryptionError.inputError }
 	var derivedKeyData = Data(count: keyLength)
 	let derivationStatus = derivedKeyData.withUnsafeMutableBytes { (derivedKeyBytes: UnsafeMutableRawBufferPointer) in
 		salt.withUnsafeBytes { (saltBytes: UnsafeRawBufferPointer) in

@@ -14,10 +14,8 @@ protocol DataProxyDelegate: AnyObject {
 	
 	/**
 	 Called when the proxy is stopped
-	 If isRecoverable is true, the proxy will continue trying to reconnect in the background,
-	 and call `dataProxyDidStart` when the connection is resolved.
 	 */
-	func dataProxy(_ dataProxy: DataProxy, didStopWithState state: ServerState, isRecoverable: Bool)
+	func dataProxy(_ dataProxy: DataProxy, didStopWithState state: ServerState)
 	
 	/**
 	 Called when a new client is connected

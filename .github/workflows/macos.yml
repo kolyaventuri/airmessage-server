@@ -27,19 +27,21 @@ jobs:
           xcodebuild -project AirMessage.xcodeproj -scheme AirMessage
           -derivedDataPath build -destination 'generic/platform=macOS' -disableAutomaticPackageResolution
           -configuration Release ARCHS=arm64 build
-      - name: Verify Apple silicon app and Release permissions
+      - name: Verify direct-only dependencies, Apple silicon app and Release permissions
         run: |
           app=build/Build/Products/Release/AirMessage.app
           codesign --verify --deep --strict "$app"
           python3 - "$app" <<'PY'
-          import plistlib, subprocess, sys
+          import json, plistlib, subprocess, sys
           from pathlib import Path
+          lockfile = Path("AirMessage.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
+          pins = json.loads(lockfile.read_text())["object"]["pins"]
+          assert [pin["package"] for pin in pins] == ["SQLite.swift"]
           app = Path(sys.argv[1])
-          binaries = [app / "Contents/MacOS/AirMessage"]
-          binaries.extend(f / f.stem for f in app.rglob("*.framework"))
-          for binary in binaries:
-              archs = subprocess.check_output(["lipo", "-archs", binary], text=True).split()
-              assert archs == ["arm64"], f"{binary} has unexpected architectures {archs}"
+          assert not list(app.rglob("*.framework")), "Unexpected embedded third-party framework"
+          binary = app / "Contents/MacOS/AirMessage"
+          archs = subprocess.check_output(["lipo", "-archs", binary], text=True).split()
+          assert archs == ["arm64"], f"{binary} has unexpected architectures {archs}"
           raw = subprocess.check_output(["codesign", "--display", "--entitlements", "-", "--xml", app])
           entitlements = plistlib.loads(raw)
           assert entitlements.get("com.apple.security.automation.apple-events")

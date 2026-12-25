@@ -8,18 +8,14 @@
 
 /* Begin PBXBuildFile section */
 		2EAEE113FF8D1F0CF91485F1 /* CompressionHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEE35ACA7C4D8977E66420 /* CompressionHelper.swift */; };
-		2EAEE138CCE02FC00483B2E7 /* UpdateStruct.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEEA0713233C244E8AB383 /* UpdateStruct.swift */; };
 		2EAEE1483F98DFB8A8E6DFA6 /* ConnectionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEE19B93FDBB406A990E05 /* ConnectionManager.swift */; };
-		2EAEE16123FD5FC556CD1DFC /* SoftwareUpdateViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEECDDCA322350B1497585 /* SoftwareUpdateViewController.swift */; };
 		2EAEE219E5D7D101E272E53A /* PreferencesManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEEE327A491386A20EC729 /* PreferencesManager.swift */; };
 		2EAEE225BB82417444D48EAE /* DataProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEED65BEC9AAC9A444C18F /* DataProxy.swift */; };
-		2EAEE232C464EF7328584EA2 /* AccountType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEEF14220907E804086BB9 /* AccountType.swift */; };
 		2EAEE263C6403206657014EB /* EncryptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEE71EBC8C6499069EEFCD /* EncryptionManager.swift */; };
 		2EAEE6E8BF8CBE545789C1EF /* CryptoHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEE803221D8E5C3BD8D507 /* CryptoHelper.swift */; };
 		2EAEE84D6A21D1570484C26A /* ServerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEEBFCA1ECBFD06B75BC96 /* ServerState.swift */; };
 		2EAEE857EA06ACA138B985C2 /* MessageTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEE54358769BD24B8AA900 /* MessageTypes.swift */; };
 		2EAEE884082FC5161893DBBF /* DataProxyDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEE7BEDAA5FF7A348C4277 /* DataProxyDelegate.swift */; };
-		2EAEEADDBFC2E5105676FC59 /* UpdateHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEEF4C32417D436F7ADC16 /* UpdateHelper.swift */; };
 		2EAEEADDCBE7124BBDB9CDF4 /* CommConst.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEEF997E8EB41FF44B6D71 /* CommConst.swift */; };
 		2EAEEB68DD2F52A48268E94A /* SQL in Resources */ = {isa = PBXBuildFile; fileRef = 2EAEE027B256CC2BFB3C76CC /* SQL */; };
 		2EAEEBEF65B8A843FC0162FD /* ClientConnectionTCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EAEE1D06A8C16D02D734925 /* ClientConnectionTCP.swift */; };
@@ -39,10 +35,8 @@
 		ED28095925A20333009E7636 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ED28095825A20333009E7636 /* Assets.xcassets */; };
 		ED28095C25A20333009E7636 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = ED28095A25A20333009E7636 /* Main.storyboard */; };
 		ED31447028A7F284009FC28C /* ProcessHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED31446F28A7F284009FC28C /* ProcessHelper.swift */; };
-		ED440E0D269FAC6E00BFBEE5 /* ServerStateRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED440E0C269FAC6E00BFBEE5 /* ServerStateRecovery.swift */; };
 		ED440E0E269FB51F00BFBEE5 /* Localizable.stringsdict in Resources */ = {isa = PBXBuildFile; fileRef = ED440E10269FB51F00BFBEE5 /* Localizable.stringsdict */; };
 		ED44738726A387DD006F5F0E /* KeychainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED44738626A387DD006F5F0E /* KeychainManager.swift */; };
-		ED44738926A459CA006F5F0E /* FirebaseAuthHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED44738826A459CA006F5F0E /* FirebaseAuthHelper.swift */; };
 		ED44738B26A46B68006F5F0E /* DispatchHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED44738A26A46B68006F5F0E /* DispatchHelper.swift */; };
 		ED7CC006285110E9005C6B58 /* CustomQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED7CC005285110E9005C6B58 /* CustomQueue.swift */; };
 		ED853E072744218900DCF446 /* ReadWriteLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED853E062744218900DCF446 /* ReadWriteLock.swift */; };
@@ -60,16 +54,10 @@
 		ED8F3A792749A05D0069F25D /* MessageError.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED8F3A782749A05D0069F25D /* MessageError.swift */; };
 		ED8F3A7E2749A3D50069F25D /* AppleScriptCodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED8F3A7D2749A3D50069F25D /* AppleScriptCodes.swift */; };
 		ED8F3A802749AC300069F25D /* FileDownloadRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED8F3A7F2749AC300069F25D /* FileDownloadRequest.swift */; };
-		ED92A10528FC928D00450754 /* AppAuth in Frameworks */ = {isa = PBXBuildFile; productRef = ED92A10428FC928D00450754 /* AppAuth */; };
-		ED98B3EF2711D8300029DD09 /* Ink in Frameworks */ = {isa = PBXBuildFile; productRef = ED98B3EE2711D8300029DD09 /* Ink */; };
-		ED9C293A2756684200EA07C8 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = ED9C29392756684200EA07C8 /* Sentry */; };
 		ED9FBBC627E13F430037DF16 /* Zlib in Frameworks */ = {isa = PBXBuildFile; productRef = ED9FBBC527E13F430037DF16 /* Zlib */; };
 		EDADEB1926A0E3D9001DA84A /* StorageManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDADEB1826A0E3D9001DA84A /* StorageManager.swift */; };
 		EDB04DBE273DDFDA00673AE4 /* SQLite in Frameworks */ = {isa = PBXBuildFile; productRef = EDB04DBD273DDFDA00673AE4 /* SQLite */; };
 		EDC1DAF8274DA24C00D32C6B /* AtomicValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDC1DAF7274DA24C00D32C6B /* AtomicValue.swift */; };
-		EDC1DAFE274DABA400D32C6B /* DataProxyConnect.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDC1DAFD274DABA400D32C6B /* DataProxyConnect.swift */; };
-		EDC1DB03274DBF0A00D32C6B /* ConnectConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDC1DB02274DBF0A00D32C6B /* ConnectConstants.swift */; };
-		EDD1514925A3232B00117C0D /* AccountConnectViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDD1514825A3232B00117C0D /* AccountConnectViewController.swift */; };
 		EDD5E49D269F9957005EB8EE /* NotificationNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDD5E49C269F9957005EB8EE /* NotificationNames.swift */; };
 		EDD70D672699F00900E8DC06 /* AppleScriptSource in Resources */ = {isa = PBXBuildFile; fileRef = EDD70D662699F00300E8DC06 /* AppleScriptSource */; };
 		EDD70D6A2699F1BC00E8DC06 /* AppleScriptBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDD70D692699F1BC00E8DC06 /* AppleScriptBridge.swift */; };
@@ -79,7 +67,6 @@
 		EDDD36D8280994BB0001FDC3 /* CompressionHelperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDDD36D7280994BB0001FDC3 /* CompressionHelperTests.swift */; };
 		BC006AB10000000000000002 /* AttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC006AB10000000000000001 /* AttachmentTests.swift */; };
 		BC005AB10000000000000002 /* ConfigurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC005AB10000000000000001 /* ConfigurationTests.swift */; };
-		BC004AB10000000000000002 /* ConnectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC004AB10000000000000001 /* ConnectTests.swift */; };
 		BC003AB10000000000000002 /* DatabaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC003AB10000000000000001 /* DatabaseTests.swift */; };
 		BC002AB10000000000000002 /* EncryptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC002AB10000000000000001 /* EncryptionTests.swift */; };
 		BC001AB10000000000000002 /* ProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC001AB10000000000000001 /* ProtocolTests.swift */; };
@@ -115,14 +102,10 @@
 		2EAEE7BEDAA5FF7A348C4277 /* DataProxyDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DataProxyDelegate.swift; sourceTree = "<group>"; };
 		2EAEE803221D8E5C3BD8D507 /* CryptoHelper.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CryptoHelper.swift; sourceTree = "<group>"; };
 		2EAEE94B0A247777A71528B0 /* DataProxyTCP.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DataProxyTCP.swift; sourceTree = "<group>"; };
-		2EAEEA0713233C244E8AB383 /* UpdateStruct.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UpdateStruct.swift; sourceTree = "<group>"; };
 		2EAEEB9731EC0559ADB1DC43 /* DatabaseTimeConverter.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DatabaseTimeConverter.swift; sourceTree = "<group>"; };
 		2EAEEBFCA1ECBFD06B75BC96 /* ServerState.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ServerState.swift; sourceTree = "<group>"; };
-		2EAEECDDCA322350B1497585 /* SoftwareUpdateViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SoftwareUpdateViewController.swift; sourceTree = "<group>"; };
 		2EAEED65BEC9AAC9A444C18F /* DataProxy.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = DataProxy.swift; sourceTree = "<group>"; };
 		2EAEEE327A491386A20EC729 /* PreferencesManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PreferencesManager.swift; sourceTree = "<group>"; };
-		2EAEEF14220907E804086BB9 /* AccountType.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AccountType.swift; sourceTree = "<group>"; };
-		2EAEEF4C32417D436F7ADC16 /* UpdateHelper.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UpdateHelper.swift; sourceTree = "<group>"; };
 		2EAEEF997E8EB41FF44B6D71 /* CommConst.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CommConst.swift; sourceTree = "<group>"; };
 		ED15912226AC5484008F5304 /* LogManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogManager.swift; sourceTree = "<group>"; };
 		ED15912426AC76C2008F5304 /* MessageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageManager.swift; sourceTree = "<group>"; };
@@ -138,10 +121,8 @@
 		ED28095D25A20333009E7636 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		ED28095E25A20333009E7636 /* AirMessage.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AirMessage.entitlements; sourceTree = "<group>"; };
 		ED31446F28A7F284009FC28C /* ProcessHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessHelper.swift; sourceTree = "<group>"; };
-		ED440E0C269FAC6E00BFBEE5 /* ServerStateRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerStateRecovery.swift; sourceTree = "<group>"; };
 		ED440E0F269FB51F00BFBEE5 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.stringsdict; name = en; path = en.lproj/Localizable.stringsdict; sourceTree = "<group>"; };
 		ED44738626A387DD006F5F0E /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
-		ED44738826A459CA006F5F0E /* FirebaseAuthHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseAuthHelper.swift; sourceTree = "<group>"; };
 		ED44738A26A46B68006F5F0E /* DispatchHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchHelper.swift; sourceTree = "<group>"; };
 		ED44738C26A46F86006F5F0E /* Configuration.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Configuration.xcconfig; sourceTree = "<group>"; };
 		ED675FF126890FBF00DB7B95 /* AirMessage-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "AirMessage-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -167,9 +148,6 @@
 		ED9FBBC027E139A30037DF16 /* Zlib */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = Zlib; sourceTree = "<group>"; };
 		EDADEB1826A0E3D9001DA84A /* StorageManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageManager.swift; sourceTree = "<group>"; };
 		EDC1DAF7274DA24C00D32C6B /* AtomicValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtomicValue.swift; sourceTree = "<group>"; };
-		EDC1DAFD274DABA400D32C6B /* DataProxyConnect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataProxyConnect.swift; sourceTree = "<group>"; };
-		EDC1DB02274DBF0A00D32C6B /* ConnectConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectConstants.swift; sourceTree = "<group>"; };
-		EDD1514825A3232B00117C0D /* AccountConnectViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountConnectViewController.swift; sourceTree = "<group>"; };
 		EDD5E49C269F9957005EB8EE /* NotificationNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationNames.swift; sourceTree = "<group>"; };
 		EDD70D662699F00300E8DC06 /* AppleScriptSource */ = {isa = PBXFileReference; lastKnownFileType = folder; path = AppleScriptSource; sourceTree = "<group>"; };
 		EDD70D692699F1BC00E8DC06 /* AppleScriptBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleScriptBridge.swift; sourceTree = "<group>"; };
@@ -180,7 +158,6 @@
 		EDDD36D7280994BB0001FDC3 /* CompressionHelperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompressionHelperTests.swift; sourceTree = "<group>"; };
 		BC006AB10000000000000001 /* AttachmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentTests.swift; sourceTree = "<group>"; };
 		BC005AB10000000000000001 /* ConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationTests.swift; sourceTree = "<group>"; };
-		BC004AB10000000000000001 /* ConnectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectTests.swift; sourceTree = "<group>"; };
 		BC003AB10000000000000001 /* DatabaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseTests.swift; sourceTree = "<group>"; };
 		BC002AB10000000000000001 /* EncryptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptionTests.swift; sourceTree = "<group>"; };
 		BC001AB10000000000000001 /* ProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolTests.swift; sourceTree = "<group>"; };
@@ -201,10 +178,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				EDB04DBE273DDFDA00673AE4 /* SQLite in Frameworks */,
-				ED9C293A2756684200EA07C8 /* Sentry in Frameworks */,
-				ED92A10528FC928D00450754 /* AppAuth in Frameworks */,
 				ED9FBBC627E13F430037DF16 /* Zlib in Frameworks */,
-				ED98B3EF2711D8300029DD09 /* Ink in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -221,7 +195,6 @@
 		2EAEE23A4A1E052C316DCD4B /* Data */ = {
 			isa = PBXGroup;
 			children = (
-				2EAEEA0713233C244E8AB383 /* UpdateStruct.swift */,
 				2EAEE54358769BD24B8AA900 /* MessageTypes.swift */,
 				EDDA7B84274315BD0027A82C /* DBFetchGrouping.swift */,
 			);
@@ -231,10 +204,8 @@
 		2EAEE649853E94A70D112B63 /* Constants */ = {
 			isa = PBXGroup;
 			children = (
-				2EAEEF14220907E804086BB9 /* AccountType.swift */,
 				EDD5E49C269F9957005EB8EE /* NotificationNames.swift */,
 				2EAEEBFCA1ECBFD06B75BC96 /* ServerState.swift */,
-				ED440E0C269FAC6E00BFBEE5 /* ServerStateRecovery.swift */,
 				ED7CC005285110E9005C6B58 /* CustomQueue.swift */,
 			);
 			path = Constants;
@@ -333,7 +304,6 @@
 				ED8F3A7227494FA50069F25D /* AdvancedAttachmentsFilter.swift */,
 				2EAEE24A8F9E40DCED942CF6 /* ClientConnection.swift */,
 				2EAEEF997E8EB41FF44B6D71 /* CommConst.swift */,
-				EDC1DAFC274DAB9600D32C6B /* Connect */,
 				2EAEE19B93FDBB406A990E05 /* ConnectionManager.swift */,
 				2EAEED65BEC9AAC9A444C18F /* DataProxy.swift */,
 				2EAEE7BEDAA5FF7A348C4277 /* DataProxyDelegate.swift */,
@@ -365,14 +335,12 @@
 			isa = PBXGroup;
 			children = (
 				ED87C51F275BB2B800EBB3C6 /* AccessibilityAccessViewController.swift */,
-				EDD1514825A3232B00117C0D /* AccountConnectViewController.swift */,
 				ED1E5688269B1C7B0019CCD5 /* AutomationAccessViewController.swift */,
 				EDE4F2AB26B5C3D50017D684 /* ClientListViewController.swift */,
 				ED1E5686269B14290019CCD5 /* FullDiskAccessViewController.swift */,
 				ED28095625A20332009E7636 /* OnboardingViewController.swift */,
 				ED891A3125A2FF08002230EB /* PasswordEntryViewController.swift */,
 				ED1B06532690EBE9006D34DF /* PreferencesViewController.swift */,
-				2EAEECDDCA322350B1497585 /* SoftwareUpdateViewController.swift */,
 			);
 			path = Controllers;
 			sourceTree = "<group>";
@@ -388,7 +356,6 @@
 				ED44738A26A46B68006F5F0E /* DispatchHelper.swift */,
 				ED87C51D275A996100EBB3C6 /* FaceTimeHelper.swift */,
 				EDDA7B86274333540027A82C /* FileNormalizationHelper.swift */,
-				ED44738826A459CA006F5F0E /* FirebaseAuthHelper.swift */,
 				ED44738626A387DD006F5F0E /* KeychainManager.swift */,
 				ED15912226AC5484008F5304 /* LogManager.swift */,
 				ED891A4725A30BC6002230EB /* PasswordGrade.swift */,
@@ -398,7 +365,6 @@
 				EDD70D6B2699F56E00E8DC06 /* ServerLaunch.swift */,
 				EDADEB1826A0E3D9001DA84A /* StorageManager.swift */,
 				ED86F6DC26A23A9D00BCD826 /* SystemHelper.swift */,
-				2EAEEF4C32417D436F7ADC16 /* UpdateHelper.swift */,
 			);
 			path = Helper;
 			sourceTree = "<group>";
@@ -418,15 +384,6 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		EDC1DAFC274DAB9600D32C6B /* Connect */ = {
-			isa = PBXGroup;
-			children = (
-				EDC1DAFD274DABA400D32C6B /* DataProxyConnect.swift */,
-				EDC1DB02274DBF0A00D32C6B /* ConnectConstants.swift */,
-			);
-			path = Connect;
-			sourceTree = "<group>";
-		};
 		EDD70D682699F1AE00E8DC06 /* AppleScript */ = {
 			isa = PBXGroup;
 			children = (
@@ -444,7 +401,6 @@
 				EDDD36D7280994BB0001FDC3 /* CompressionHelperTests.swift */,
 				BC006AB10000000000000001 /* AttachmentTests.swift */,
 				BC005AB10000000000000001 /* ConfigurationTests.swift */,
-				BC004AB10000000000000001 /* ConnectTests.swift */,
 				BC003AB10000000000000001 /* DatabaseTests.swift */,
 				BC002AB10000000000000001 /* EncryptionTests.swift */,
 				BC001AB10000000000000001 /* ProtocolTests.swift */,
@@ -479,11 +435,8 @@
 			);
 			name = AirMessage;
 			packageProductDependencies = (
-				ED98B3EE2711D8300029DD09 /* Ink */,
 				EDB04DBD273DDFDA00673AE4 /* SQLite */,
-				ED9C29392756684200EA07C8 /* Sentry */,
 				ED9FBBC527E13F430037DF16 /* Zlib */,
-				ED92A10428FC928D00450754 /* AppAuth */,
 			);
 			productName = AirMessage;
 			productReference = ED28095125A20332009E7636 /* AirMessage.app */;
@@ -538,10 +491,7 @@
 			);
 			mainGroup = ED28094825A20332009E7636;
 			packageReferences = (
-				ED98B3ED2711D8300029DD09 /* XCRemoteSwiftPackageReference "ink" */,
 				EDB04DBC273DDFDA00673AE4 /* XCRemoteSwiftPackageReference "SQLite.swift" */,
-				ED9C29382756684200EA07C8 /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
-				ED92A10328FC928D00450754 /* XCRemoteSwiftPackageReference "AppAuth-iOS" */,
 			);
 			productRefGroup = ED28095225A20332009E7636 /* Products */;
 			projectDirPath = "";
@@ -582,7 +532,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				EDF7664E274FC8560008F730 /* BytePacker.swift in Sources */,
-				EDC1DB03274DBF0A00D32C6B /* ConnectConstants.swift in Sources */,
 				ED891A4825A30BC6002230EB /* PasswordGrade.swift in Sources */,
 				ED44738B26A46B68006F5F0E /* DispatchHelper.swift in Sources */,
 				ED86F6DD26A23A9D00BCD826 /* SystemHelper.swift in Sources */,
@@ -593,14 +542,10 @@
 				EDD5E49D269F9957005EB8EE /* NotificationNames.swift in Sources */,
 				EDD70D6A2699F1BC00E8DC06 /* AppleScriptBridge.swift in Sources */,
 				ED1E5687269B14290019CCD5 /* FullDiskAccessViewController.swift in Sources */,
-				ED440E0D269FAC6E00BFBEE5 /* ServerStateRecovery.swift in Sources */,
 				ED1E5689269B1C7B0019CCD5 /* AutomationAccessViewController.swift in Sources */,
-				ED44738926A459CA006F5F0E /* FirebaseAuthHelper.swift in Sources */,
 				ED8F3A75274950770069F25D /* ContentTypeHelper.swift in Sources */,
 				ED891A3225A2FF08002230EB /* PasswordEntryViewController.swift in Sources */,
 				ED28095525A20332009E7636 /* AppDelegate.swift in Sources */,
-				EDD1514925A3232B00117C0D /* AccountConnectViewController.swift in Sources */,
-				EDC1DAFE274DABA400D32C6B /* DataProxyConnect.swift in Sources */,
 				2EAEE219E5D7D101E272E53A /* PreferencesManager.swift in Sources */,
 				ED15912526AC76C2008F5304 /* MessageManager.swift in Sources */,
 				EDEDF9C9274152BD00C85506 /* AirPacker.swift in Sources */,
@@ -610,7 +555,6 @@
 				ED8F3A7E2749A3D50069F25D /* AppleScriptCodes.swift in Sources */,
 				EDD70D6C2699F56E00E8DC06 /* ServerLaunch.swift in Sources */,
 				ED1B06542690EBE9006D34DF /* PreferencesViewController.swift in Sources */,
-				2EAEE232C464EF7328584EA2 /* AccountType.swift in Sources */,
 				ED1E5684269A50360019CCD5 /* DraggableAppView.swift in Sources */,
 				ED8F3A792749A05D0069F25D /* MessageError.swift in Sources */,
 				ED853E1027442BD900DCF446 /* FileHandleCompat.swift in Sources */,
@@ -618,9 +562,6 @@
 				2EAEE84D6A21D1570484C26A /* ServerState.swift in Sources */,
 				ED853E0C2744291400DCF446 /* ObjC.m in Sources */,
 				EDDA7B85274315BD0027A82C /* DBFetchGrouping.swift in Sources */,
-				2EAEEADDBFC2E5105676FC59 /* UpdateHelper.swift in Sources */,
-				2EAEE138CCE02FC00483B2E7 /* UpdateStruct.swift in Sources */,
-				2EAEE16123FD5FC556CD1DFC /* SoftwareUpdateViewController.swift in Sources */,
 				2EAEEE9E15E91097BC939BF0 /* DatabaseManager.swift in Sources */,
 				2EAEECB041864D4AB6212611 /* DatabaseTimeConverter.swift in Sources */,
 				EDC1DAF8274DA24C00D32C6B /* AtomicValue.swift in Sources */,
@@ -655,7 +596,6 @@
 				EDDD36D8280994BB0001FDC3 /* CompressionHelperTests.swift in Sources */,
 				BC006AB10000000000000002 /* AttachmentTests.swift in Sources */,
 				BC005AB10000000000000002 /* ConfigurationTests.swift in Sources */,
-				BC004AB10000000000000002 /* ConnectTests.swift in Sources */,
 				BC003AB10000000000000002 /* DatabaseTests.swift in Sources */,
 				BC002AB10000000000000002 /* EncryptionTests.swift in Sources */,
 				BC001AB10000000000000002 /* ProtocolTests.swift in Sources */,
@@ -942,30 +882,6 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		ED92A10328FC928D00450754 /* XCRemoteSwiftPackageReference "AppAuth-iOS" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/openid/AppAuth-iOS.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 3.1.0;
-			};
-		};
-		ED98B3ED2711D8300029DD09 /* XCRemoteSwiftPackageReference "ink" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/johnsundell/ink.git";
-			requirement = {
-				kind = upToNextMinorVersion;
-				minimumVersion = 0.6.0;
-			};
-		};
-		ED9C29382756684200EA07C8 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 9.38.0;
-			};
-		};
 		EDB04DBC273DDFDA00673AE4 /* XCRemoteSwiftPackageReference "SQLite.swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/jberkel/SQLite.swift.git";
@@ -977,21 +893,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		ED92A10428FC928D00450754 /* AppAuth */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = ED92A10328FC928D00450754 /* XCRemoteSwiftPackageReference "AppAuth-iOS" */;
-			productName = AppAuth;
-		};
-		ED98B3EE2711D8300029DD09 /* Ink */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = ED98B3ED2711D8300029DD09 /* XCRemoteSwiftPackageReference "ink" */;
-			productName = Ink;
-		};
-		ED9C29392756684200EA07C8 /* Sentry */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = ED9C29382756684200EA07C8 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
-			productName = Sentry;
-		};
 		ED9FBBC527E13F430037DF16 /* Zlib */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Zlib;

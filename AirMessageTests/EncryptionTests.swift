@@ -21,6 +21,14 @@ final class EncryptionTests: XCTestCase {
 		}
 	}
 
+	func testRequiresAPasswordInBothDirections() throws {
+		XCTAssertThrowsError(try networkEncrypt(data: Data(), password: ""))
+		let packet = try networkEncrypt(data: Data(), password: password)
+		XCTAssertThrowsError(try networkDecrypt(data: packet, password: "")) { error in
+			XCTAssertEqual(error as? EncryptionError, .inputError)
+		}
+	}
+
 	func testRejectsTruncatedPackets() {
 		for length in 0..<(8 + 12 + 16) {
 			let packet = Data(repeating: 0, count: length)

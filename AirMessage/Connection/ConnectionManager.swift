@@ -4,7 +4,6 @@
 
 import Foundation
 import SQLite
-import Sentry
 
 class ConnectionManager {
 	public static let shared = ConnectionManager()
@@ -26,10 +25,6 @@ class ConnectionManager {
 		return dataProxy.connectionsLock.withReadLock {
 			Array(dataProxy.connections)
 		}
-	}
-	
-	private var useAuthentication: Bool {
-		!PreferencesManager.shared.password.isEmpty
 	}
 	
 	/**
@@ -64,7 +59,7 @@ class ConnectionManager {
 		}
 		
 		// A missing Keychain entry must never start a passwordless direct server.
-		guard !(proxy is DataProxyTCP) || useAuthentication else {
+		guard !PreferencesManager.shared.password.isEmpty else {
 			NotificationNames.postUpdateUIState(.errorKeychain)
 			return
 		}
@@ -194,31 +189,6 @@ class ConnectionManager {
 		dataProxy.send(message: packer.data, to: client, encrypt: true, onSent: nil)
 	}
 	
-	/// Sends a pending update to a client
-	/// - Parameters:
-	///   - update: The update information to send
-	///   - client: The client to send the update to, or nil to broadcast
-	public func send(update: UpdateStruct?, to client: C? = nil) {
-		guard let dataProxy = dataProxy else { return }
-		
-		var responsePacker = AirPacker()
-		responsePacker.pack(int: NHT.softwareUpdateListing.rawValue)
-		if let update = update {
-			responsePacker.pack(bool: true)
-			responsePacker.pack(int: update.id)
-			responsePacker.pack(arrayHeader: Int32(update.protocolRequirement.count))
-			update.protocolRequirement.forEach { responsePacker.pack(int: $0) }
-			
-			responsePacker.pack(string: update.versionName)
-			responsePacker.pack(string: update.notes)
-			responsePacker.pack(bool: false) // Updates require a manual download on the Mac
-		} else {
-			responsePacker.pack(bool: false)
-		}
-		
-		dataProxy.send(message: responsePacker.data, to: client, encrypt: true, onSent: nil)
-	}
-	
 	/// Notifies connected clients of an updated incoming caller
 	/// - Parameter faceTimeCaller: The name of the caller, or nil if there is none
 	public func send(faceTimeCaller: String?) {
@@ -231,71 +201,11 @@ class ConnectionManager {
 		dataProxy.send(message: responsePacker.data, to: nil, encrypt: true, onSent: nil)
 	}
 	
-	//MARK: - Send push notification functions
-	
-	private static func sendPushNotificationPayload(_ dataProxy: DataProxy, data: Data) {
-		//Encrypt the data
-		let payload: Data
-		let password = PreferencesManager.shared.password
-		let encrypt = !password.isEmpty
-		if encrypt {
-			do {
-				payload = try networkEncrypt(data: data)
-			} catch {
-				LogManager.log("Failed to encrypt data for push notification: \(error)", level: .error)
-				SentrySDK.capture(error: error)
-				return
-			}
-		} else {
-			payload = data
-		}
-		
-		//Pack into a final message and send
-		var messagePacker = AirPacker()
-		messagePacker.pack(bool: encrypt)
-		messagePacker.pack(payload: payload)
-		dataProxy.send(pushNotification: messagePacker.data, version: 3)
-	}
-	
-	/**
-	 Sends an array of incoming messages or incoming modifiers as a push notification
-	 */
-	public func sendPushNotification(messages: [MessageInfo], modifiers: [ModifierInfo]) {
-		//Make sure we have content to send
-		guard !messages.isEmpty || !modifiers.isEmpty else { return }
-		
-		//Make sure we have an active data proxy
-		guard let dataProxy = dataProxy, dataProxy.supportsPushNotifications else { return }
-		
-		//Serialize the data
-		var packer = AirPacker()
-		packer.pack(int: PushNotificationPayloadType.message.rawValue)
-		packer.pack(packableArray: messages)
-		packer.pack(packableArray: modifiers)
-		
-		//Send the push notification
-		ConnectionManager.sendPushNotificationPayload(dataProxy, data: packer.data)
-	}
-	
-	///Sends a FaceTime caller as a push notification
-	public func sendPushNotification(faceTimeCaller: String?) {
-		//Make sure we have an active data proxy
-		guard let dataProxy = dataProxy, dataProxy.supportsPushNotifications else { return }
-		
-		//Serialize the data
-		var packer = AirPacker()
-		packer.pack(int: PushNotificationPayloadType.faceTime.rawValue)
-		packer.pack(optionalString: faceTimeCaller)
-		
-		//Send the push notification
-		ConnectionManager.sendPushNotificationPayload(dataProxy, data: packer.data)
-	}
-	
 	//MARK: - Handle message
 	
 	//MARK: Handle message handshake
 	
-	private func handleMessageAuthentication(dataProxy: DataProxy, packer messagePacker: inout AirPacker, from client: C) throws {
+	private func handleMessageAuthentication(dataProxy: DataProxy, packer messagePacker: inout AirPacker, from client: C) {
 		//Cancel the handshake expiry timer
 		client.cancelTimer(ofType: .handshakeExpiry)
 		
@@ -310,41 +220,31 @@ class ConnectionManager {
 		}
 		
 		let clientRegistration: ClientConnection.Registration
-		if useAuthentication {
-			//Reading the data
-			let encryptedPayload = try messagePacker.unpackPayload()
-			let transmissionCheck: Data
-			do {
-				let decryptedPayload = try networkDecrypt(data: encryptedPayload)
-				var securePacker = AirPacker(from: decryptedPayload)
-				
-				transmissionCheck = try securePacker.unpackPayload()
-				let installationID = try securePacker.unpackString()
-				let clientName = try securePacker.unpackString()
-				let platformID = try securePacker.unpackString()
-				clientRegistration = ClientConnection.Registration(installationID: installationID, clientName: clientName, platformID: platformID)
-			} catch {
-				//Logging the error
-				LogManager.log("Failed to decrypt authentication payload: \(error)", level: .info)
-				
-				//Sending a message and closing the connection
-				rejectAuthorization(with: .unauthorized)
-				return
-			}
-			
-			//Checking the transmission check
-			guard transmissionCheck == client.transmissionCheck else {
-				rejectAuthorization(with: .unauthorized)
-				return
-			}
-			client.transmissionCheck = nil
-		} else {
-			//Reading the data plainly
-			let installationID = try messagePacker.unpackString()
-			let clientName = try messagePacker.unpackString()
-			let platformID = try messagePacker.unpackString()
+		let transmissionCheck: Data
+		do {
+			let decryptedPayload = try networkDecrypt(data: messagePacker.unpackPayload())
+			var securePacker = AirPacker(from: decryptedPayload)
+
+			transmissionCheck = try securePacker.unpackPayload()
+			let installationID = try securePacker.unpackString()
+			let clientName = try securePacker.unpackString()
+			let platformID = try securePacker.unpackString()
 			clientRegistration = ClientConnection.Registration(installationID: installationID, clientName: clientName, platformID: platformID)
+		} catch {
+			//Logging the error
+			LogManager.log("Failed to decrypt authentication payload: \(error)", level: .info)
+
+			//Sending a message and closing the connection
+			rejectAuthorization(with: .unauthorized)
+			return
 		}
+
+		//Checking the transmission check
+		guard transmissionCheck == client.transmissionCheck else {
+			rejectAuthorization(with: .unauthorized)
+			return
+		}
+		client.transmissionCheck = nil
 		
 		//Disconnecting clients with the same installation ID
 		let existingClientSet = dataProxy.connectionsLock.withReadLock {
@@ -373,13 +273,6 @@ class ConnectionManager {
 		if let lastID = DatabaseManager.shared.lastScannedMessageID {
 			send(idUpdate: lastID, to: client)
 		}
-		
-		//Sending the client pending update data
-		if let pendingUpdate = DispatchQueue.main.sync(execute: {
-			UpdateHelper.pendingUpdate
-		}) {
-			send(update: pendingUpdate, to: client)
-		}
 	}
 	
 	//MARK: Handle message messaging standard
@@ -397,7 +290,6 @@ class ConnectionManager {
 			resultActivityUpdates = try DatabaseManager.shared.fetchActivityStatus(fromTime: timeLower)
 		} catch {
 			LogManager.log("Failed to fetch messages for time range \(timeLower) - \(timeUpper): \(error)", level: .notice)
-			SentrySDK.capture(error: error)
 			return
 		}
 		
@@ -425,7 +317,6 @@ class ConnectionManager {
 			resultActivityUpdates = try DatabaseManager.shared.fetchActivityStatus(fromTime: timeLower)
 		} catch {
 			LogManager.log("Failed to fetch messages for ID range >\(idLower): \(error)", level: .notice)
-			SentrySDK.capture(error: error)
 			return
 		}
 		
@@ -481,7 +372,6 @@ class ConnectionManager {
 			messageCount = Int(try DatabaseManager.shared.countMessages(since: timeSinceMessages))
 		} catch {
 			LogManager.log("Failed to read conversations from database: \(error)", level: .error)
-			SentrySDK.capture(error: error)
 			return
 		}
 		
@@ -509,7 +399,6 @@ class ConnectionManager {
 			messageIterator = try DatabaseManager.shared.fetchMessagesLazy(since: timeSinceMessages)
 		} catch {
 			LogManager.log("Encountered an error while preparing to read mass retrieval messages: \(error)", level: .notice)
-			SentrySDK.capture(error: error)
 			return
 		}
 		var messageResponseIndex: Int32 = 1
@@ -537,7 +426,6 @@ class ConnectionManager {
 						LogManager.log("Encountered an error while reading mass retrieval messages: database deallocated", level: .notice)
 					case .sqlError(let error):
 						LogManager.log("Encountered an error while reading mass retrieval messages: \(error)", level: .notice)
-						SentrySDK.capture(error: error)
 					default:
 						break
 				}
@@ -704,7 +592,6 @@ class ConnectionManager {
 			resultConversations = try DatabaseManager.shared.fetchBaseConversations(in: chatGUIDArray)
 		} catch {
 			LogManager.log("Failed to read conversations from database: \(error)", level: .error)
-			SentrySDK.capture(error: error)
 			return
 		}
 		
@@ -751,7 +638,6 @@ class ConnectionManager {
 			fileDetails = try DatabaseManager.shared.fetchFile(fromAttachmentGUID: attachmentGUID)
 		} catch {
 			LogManager.log("Failed to get file path for attachment GUID \(attachmentGUID)): \(error)", level: .notice)
-			SentrySDK.capture(error: error)
 			
 			//Send a response (I/O error)
 			sendFailedRequest(withCode: .io)
@@ -900,7 +786,6 @@ class ConnectionManager {
 			conversations = try DatabaseManager.shared.fetchLiteConversations()
 		} catch {
 			LogManager.log("Failed to fetch lite conversation summary: \(error)", level: .error)
-			SentrySDK.capture(error: error)
 			return
 		}
 		
@@ -924,7 +809,6 @@ class ConnectionManager {
 			messages = try DatabaseManager.shared.fetchLiteThread(chatGUID: chatGUID, before: firstMessageID)
 		} catch {
 			LogManager.log("Failed to fetch lite thread messages for \(chatGUID) before \(firstMessageID.map{ String($0) } ?? "nil"): \(error)", level: .error)
-			SentrySDK.capture(error: error)
 			
 			return
 		}
@@ -1148,26 +1032,6 @@ class ConnectionManager {
 										fileName: fileName, fileData: &fileData, isLast: isLast, destination: destination)
 	}
 	
-	//MARK: Handle message software update
-	
-	private func handleMessageGetSoftwareUpdate(packer messagePacker: inout AirPacker, from client: C) throws {
-		//Get the pending update
-		let pendingUpdate = DispatchQueue.main.sync {
-			UpdateHelper.pendingUpdate
-		}
-		
-		send(update: pendingUpdate, to: client)
-	}
-	
-	private func handleMessageInstallSoftwareUpdate(packer messagePacker: inout AirPacker, from client: C) throws {
-		_ = try messagePacker.unpackInt() // Update ID
-		guard let dataProxy else { return }
-		var response = AirPacker()
-		response.pack(int: NHT.softwareUpdateInstall.rawValue)
-		response.pack(bool: false)
-		dataProxy.send(message: response.data, to: client, encrypt: true, onSent: nil)
-	}
-
 	//MARK: Handle message FaceTime
 	
 	private func handleMessageFaceTimeCreateLink(packer messagePacker: inout AirPacker, from client: C) throws {
@@ -1177,7 +1041,6 @@ class ConnectionManager {
 			link = try AppleScriptBridge.shared.getNewFaceTimeLink()
 		} catch {
 			LogManager.log("Failed to get new FaceTime link: \(error)", level: .error)
-			SentrySDK.capture(error: error)
 			link = nil
 		}
 		
@@ -1216,7 +1079,6 @@ class ConnectionManager {
 			try AppleScriptBridge.shared.centerFaceTimeWindow()
 		} catch {
 			LogManager.log("Failed to center FaceTime window: \(error)", level: .error)
-			SentrySDK.capture(error: error)
 			
 			guard let dataProxy = dataProxy else { return }
 			sendResult(dataProxy: dataProxy, result: .appleScriptError, errorDesc: error.localizedDescription)
@@ -1233,7 +1095,6 @@ class ConnectionManager {
 			}
 		} catch {
 			LogManager.log("Failed to initiate outgoing FaceTime call with \(addresses.count) addresses: \(error)", level: .error)
-			SentrySDK.capture(error: error)
 			
 			guard let dataProxy = dataProxy else { return }
 			sendResult(dataProxy: dataProxy, result: .appleScriptError, errorDesc: error.localizedDescription)
@@ -1276,7 +1137,6 @@ class ConnectionManager {
 			FaceTimeHelper.waitAcceptEntry { error in
 				if let error = error {
 					LogManager.log("Failed to wait for FaceTime user entry: \(error)", level: .error)
-					SentrySDK.capture(error: error)
 					return
 				}
 				
@@ -1285,7 +1145,6 @@ class ConnectionManager {
 					try AppleScriptBridge.shared.leaveFaceTimeCall()
 				} catch {
 					LogManager.log("Failed to leave active FaceTime call: \(error)", level: .error)
-					SentrySDK.capture(error: error)
 				}
 			}
 		}
@@ -1340,7 +1199,6 @@ class ConnectionManager {
 			callHandled = try AppleScriptBridge.shared.handleIncomingCall(accept: accept)
 		} catch {
 			LogManager.log("Failed to handle incoming FaceTime call (\(accept ? "accept" : "reject")): \(error)", level: .notice)
-			SentrySDK.capture(error: error)
 			sendError(errorDetails: error.localizedDescription)
 			return
 		}
@@ -1358,7 +1216,6 @@ class ConnectionManager {
 				try AppleScriptBridge.shared.centerFaceTimeWindow()
 			} catch {
 				LogManager.log("Failed to center FaceTime window: \(error)", level: .error)
-				SentrySDK.capture(error: error)
 				sendError(errorDetails: error.localizedDescription)
 				return
 			}
@@ -1369,7 +1226,6 @@ class ConnectionManager {
 				faceTimeLink = try AppleScriptBridge.shared.getActiveFaceTimeLink()
 			} catch {
 				LogManager.log("Failed to get active FaceTime link: \(error)", level: .error)
-				SentrySDK.capture(error: error)
 				sendError(errorDetails: error.localizedDescription)
 				return
 			}
@@ -1381,7 +1237,6 @@ class ConnectionManager {
 			FaceTimeHelper.waitAcceptEntry { error in
 				if let error = error {
 					LogManager.log("Failed to wait for FaceTime user entry: \(error)", level: .error)
-					SentrySDK.capture(error: error)
 					return
 				}
 				
@@ -1390,7 +1245,6 @@ class ConnectionManager {
 					try AppleScriptBridge.shared.leaveFaceTimeCall()
 				} catch {
 					LogManager.log("Failed to leave active FaceTime call: \(error)", level: .error)
-					SentrySDK.capture(error: error)
 				}
 			}
 		}
@@ -1403,21 +1257,20 @@ class ConnectionManager {
 			try AppleScriptBridge.shared.leaveFaceTimeCall()
 		} catch {
 			LogManager.log("Failed to leave active FaceTime call: \(error)", level: .error)
-			SentrySDK.capture(error: error)
 		}
 	}
 	
 	//MARK: Process message
 	
 	@discardableResult
-	private func processMessageStandard(dataProxy: DataProxy, packer: inout AirPacker, from client: C, type: NHT) throws -> Bool {
+	private func processMessageStandard(dataProxy: DataProxy, packer: inout AirPacker, from client: C, type: NHT) -> Bool {
 		switch type {
 			case .close:
 				dataProxy.disconnect(client: client)
 			case .ping:
 				ConnectionManager.sendMessageHeaderOnly(dataProxy, to: client, ofType: NHT.pong, encrypt: false)
 			case .authentication:
-				try handleMessageAuthentication(dataProxy: dataProxy, packer: &packer, from: client)
+				handleMessageAuthentication(dataProxy: dataProxy, packer: &packer, from: client)
 			default:
 				return false
 		}
@@ -1428,7 +1281,7 @@ class ConnectionManager {
 	@discardableResult
 	private func processMessageSensitive(dataProxy: DataProxy, packer: inout AirPacker, from client: C, type: NHT) throws -> Bool {
 		//Process non-standard messages first
-		if try processMessageStandard(dataProxy: dataProxy, packer: &packer, from: client, type: type) {
+		if processMessageStandard(dataProxy: dataProxy, packer: &packer, from: client, type: type) {
 			return true
 		}
 		
@@ -1452,9 +1305,6 @@ class ConnectionManager {
 			case .sendTextNew: try handleMessageSendTextNew(packer: &packer, from: client)
 			case .sendFileExisting: try handleMessageSendFileExisting(packer: &packer, from: client)
 			case .sendFileNew: try handleMessageSendFileNew(packer: &packer, from: client)
-				
-			case .softwareUpdateListing: try handleMessageGetSoftwareUpdate(packer: &packer, from: client)
-			case .softwareUpdateInstall: try handleMessageInstallSoftwareUpdate(packer: &packer, from: client)
 				
 			case .faceTimeCreateLink, .faceTimeOutgoingInitiate, .faceTimeIncomingHandle, .faceTimeDisconnect:
 				return try runOnMain {
@@ -1483,20 +1333,18 @@ extension ConnectionManager: DataProxyDelegate {
 		NotificationNames.postUpdateUIState(ServerState.running)
 		
 		//Start the keepalive timer
-		if dataProxy.requiresPersistence {
-			CustomQueue.timerQueue.sync {
-				let timer = DispatchSource.makeTimerSource(queue: CustomQueue.timerQueue)
-				timer.schedule(deadline: .now() + CommConst.keepAliveInterval, repeating: CommConst.keepAliveInterval)
-				timer.setEventHandler(handler: runKeepalive)
-				timer.resume()
-				keepaliveTimer = timer
-			}
+		CustomQueue.timerQueue.sync {
+			let timer = DispatchSource.makeTimerSource(queue: CustomQueue.timerQueue)
+			timer.schedule(deadline: .now() + CommConst.keepAliveInterval, repeating: CommConst.keepAliveInterval)
+			timer.setEventHandler(handler: runKeepalive)
+			timer.resume()
+			keepaliveTimer = timer
 		}
 		
 		LogManager.log("Server started", level: .info)
 	}
 	
-	func dataProxy(_ dataProxy: DataProxy, didStopWithState state: ServerState, isRecoverable: Bool) {
+	func dataProxy(_ dataProxy: DataProxy, didStopWithState state: ServerState) {
 		//Emit an update
 		NotificationNames.postUpdateUIState(state)
 		NotificationNames.postUpdateConnectionCount(0)
@@ -1507,22 +1355,10 @@ extension ConnectionManager: DataProxyDelegate {
 			keepaliveTimer = nil
 		}
 		
-		if isRecoverable {
-			LogManager.log("Server paused", level: .info)
-		} else {
-			LogManager.log("Server stopped", level: .info)
-		}
+		LogManager.log("Server stopped", level: .info)
 	}
 	
 	func dataProxy(_ dataProxy: DataProxy, didConnectClient client: C, totalCount: Int) {
-		//Record a breadcrumb
-		let crumb = Breadcrumb()
-		crumb.level = .info
-		crumb.category = "network"
-		crumb.message = "Client connected"
-		crumb.setData(value: client.id, key: "Client ID")
-		SentrySDK.addBreadcrumb(crumb)
-		
 		//Send an update
 		NotificationNames.postUpdateConnectionCount(totalCount)
 		
@@ -1533,24 +1369,20 @@ extension ConnectionManager: DataProxyDelegate {
 		packer.pack(int: CommConst.version)
 		packer.pack(int: CommConst.subVersion)
 		
-		if useAuthentication {
-			//Generate a transmission check
-			let transmissionCheck: Data
-			do {
-				transmissionCheck = try generateSecureData(count: CommConst.transmissionCheckLength)
-			} catch {
-				LogManager.log("Failed to generate transmission check: \(error)", level: .error)
-				dataProxy.disconnect(client: client)
-				return
-			}
-			
-			packer.pack(bool: true) //Transmission check required
-			packer.pack(payload: transmissionCheck)
-			
-			client.transmissionCheck = transmissionCheck
-		} else {
-			packer.pack(bool: false) //Transmission check not required
+		//Generate a transmission check
+		let transmissionCheck: Data
+		do {
+			transmissionCheck = try generateSecureData(count: CommConst.transmissionCheckLength)
+		} catch {
+			LogManager.log("Failed to generate transmission check: \(error)", level: .error)
+			dataProxy.disconnect(client: client)
+			return
 		}
+
+		packer.pack(bool: true) //Transmission check required
+		packer.pack(payload: transmissionCheck)
+
+		client.transmissionCheck = transmissionCheck
 		
 		dataProxy.send(message: packer.data, to: client, encrypt: false, onSent: nil)
 		
@@ -1562,14 +1394,6 @@ extension ConnectionManager: DataProxyDelegate {
 	}
 	
 	func dataProxy(_ dataProxy: DataProxy, didDisconnectClient client: C, totalCount: Int) {
-		//Record a breadcrumb
-		let crumb = Breadcrumb()
-		crumb.level = .info
-		crumb.category = "network"
-		crumb.message = "Client disconnected"
-		crumb.setData(value: client.id, key: "Client ID")
-		SentrySDK.addBreadcrumb(crumb)
-		
 		//Send an update
 		NotificationNames.postUpdateConnectionCount(totalCount)
 		
@@ -1596,26 +1420,15 @@ extension ConnectionManager: DataProxyDelegate {
 		}
 		
 		//Log the message
-		do {
-			let messageLength = data.count - MemoryLayout<Int32>.size
-			LogManager.log("Received new message: \(messageType) / of length \(messageLength)", level: .info)
-			
-			let crumb = Breadcrumb()
-			crumb.level = .info
-			crumb.category = "network"
-			crumb.message = "Received new message"
-			crumb.setData(value: client.id, key: "Client ID")
-			crumb.setData(value: messageTypeRaw, key: "Message type")
-			crumb.setData(value: messageLength, key: "Message length")
-			SentrySDK.addBreadcrumb(crumb)
-		}
+		let messageLength = data.count - MemoryLayout<Int32>.size
+		LogManager.log("Received new message: \(messageType) / of length \(messageLength)", level: .info)
 		
 		//Process the message
 		do {
 			if wasEncrypted {
 				try processMessageSensitive(dataProxy: dataProxy, packer: &packer, from: client, type: messageType)
 			} else {
-				try processMessageStandard(dataProxy: dataProxy, packer: &packer, from: client, type: messageType)
+				processMessageStandard(dataProxy: dataProxy, packer: &packer, from: client, type: messageType)
 			}
 		} catch {
 			LogManager.log("Failed to handle message of type \(messageType.rawValue): \(error)", level: .notice)

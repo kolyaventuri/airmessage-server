@@ -7,7 +7,6 @@
 
 import Foundation
 import AppKit
-import Sentry
 
 // XCTest loads this app as its host. Never start services or request access in tests.
 let isTestHost = ProcessInfo.processInfo.environment["AIR_MESSAGE_TESTING"] == "1"
@@ -32,15 +31,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 		guard !isTestHost else { return }
 		LogManager.log("Starting AirMessage Server version \(Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String)", level: .info)
 		
-		#if !DEBUG
-		if let dsn = Bundle.main.object(forInfoDictionaryKey: "SENTRY_DSN") as? String, !dsn.isEmpty {
-			SentrySDK.start { options in
-				options.dsn = dsn
-				options.enableSwizzling = false
-			}
-		}
-		#endif
-
 		//Initialize preferences
 		PreferencesManager.shared.registerPreferences()
 		
@@ -57,9 +47,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 		menuItemSecondary = statusBarMenu.addItem(withTitle: "", action: nil, keyEquivalent: "")
 		statusBarMenu.addItem(NSMenuItem.separator())
 		menuItemPreferences = statusBarMenu.addItem(withTitle: NSLocalizedString("action.preferences", comment: ""), action: #selector(onOpenPreferences), keyEquivalent: "")
-		if UpdateHelper.isConfigured {
-			statusBarMenu.addItem(withTitle: NSLocalizedString("action.check_for_updates", comment: ""), action: #selector(onCheckForUpdates), keyEquivalent: "")
-		}
 		statusBarMenu.addItem(NSMenuItem.separator())
 		statusBarMenu.addItem(withTitle: NSLocalizedString("action.about_airmessage", comment: ""), action: #selector(onAboutApp), keyEquivalent: "")
 		statusBarMenu.addItem(withTitle: NSLocalizedString("action.quit_airmessage", comment: ""), action: #selector(onQuitApp), keyEquivalent: "")
@@ -70,15 +57,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 		NotificationCenter.default.addObserver(self, selector: #selector(onUpdateSetupMode), name: NotificationNames.updateSetupMode, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(onUpdateConnectionCount), name: NotificationNames.updateConnectionCount, object: nil)
 		
-		//Set the data proxy
-		let dataProxyRegistered = setDataProxyAuto()
-		if !dataProxyRegistered {
+		if !PreferencesManager.shared.isConfigured {
 			//Show welcome window
 			isSetupMode = true
-            OnboardingViewController.open()
+			OnboardingViewController.open()
 			NSApp.activate(ignoringOtherApps: true)
 		} else {
-			//Start server
+			ConnectionManager.shared.setProxy(DataProxyTCP(port: PreferencesManager.shared.serverPort))
 			launchServer()
 		}
 		
@@ -87,11 +72,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 		
 		//Prevent system from sleeping
 		lockSystemSleep()
-		
-		//Start update timer
-		if PreferencesManager.shared.checkUpdates {
-			UpdateHelper.startUpdateTimer()
-		}
 	}
 	
 	func applicationWillTerminate(_ notification: Notification) {
@@ -125,23 +105,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 	
 	private func updateMenu() {
 		menuItemPrimary.title = currentServerState.description
-		menuItemSecondary.isHidden = false
+		menuItemSecondary.isEnabled = true
 		
 		if currentServerState.isError {
-			switch currentServerState.recoveryType {
-				case .retry:
-					menuItemSecondary.title = NSLocalizedString("action.retry", comment: "")
-					menuItemSecondary.action = #selector(onRestartServer)
-					menuItemSecondary.isEnabled = true
-				case .reauthenticate:
-					menuItemSecondary.title = NSLocalizedString("action.reauthenticate", comment: "")
-					menuItemSecondary.action = #selector(onReauthenticate)
-					menuItemSecondary.isEnabled = true
-				case .none:
-					menuItemSecondary.isHidden = true
-			}
+			menuItemSecondary.title = NSLocalizedString("action.retry", comment: "")
+			menuItemSecondary.action = #selector(onRestartServer)
 		} else {
-			menuItemSecondary.isEnabled = true
 			menuItemSecondary.action = #selector(onOpenClientList)
 			menuItemSecondary.title = String(format: NSLocalizedString("message.status.connected_count", comment: ""), currentClientCount)
 		}
@@ -157,43 +126,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 		launchServer()
 	}
 	
-	@objc private func onReauthenticate() {
-		resetServer()
-        OnboardingViewController.open()
-	}
-	
 	@objc private func onOpenClientList() {
-        ClientListViewController.open()
-	}
-	
-	@objc private func onCheckForUpdates() {
-		UpdateHelper.checkUpdates(onError: {error in
-			NSApp.activate(ignoringOtherApps: true)
-			
-			//Show an alert
-			let alert = NSAlert()
-			alert.alertStyle = .critical
-			alert.messageText = NSLocalizedString("message.update.error.title", comment: "")
-			alert.informativeText = error.localizedDescription
-			alert.runModal()
-		}, onUpdate: {update, isNew in
-			//Show the window in the foreground
-			UpdateHelper.showUpdateWindow(for: update, isNew: isNew, backgroundMode: false)
-			
-			//Show an alert if there's no new version
-			if update == nil {
-				NSApp.activate(ignoringOtherApps: true)
-				
-				let alert = NSAlert()
-				alert.alertStyle = .informational
-				alert.messageText = NSLocalizedString("message.update.uptodate.title", comment: "")
-				alert.informativeText = String(
-						format: NSLocalizedString("message.update.uptodate.description", comment: ""),
-						Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String
-				)
-				alert.runModal()
-			}
-		})
+		ClientListViewController.open()
 	}
 	
 	@objc private func onAboutApp() {

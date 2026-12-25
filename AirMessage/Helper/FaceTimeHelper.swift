@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Sentry
 
 // FaceTime UI scripting and timer state are confined to the main queue.
 enum FaceTimeHelper {
@@ -63,11 +62,6 @@ enum FaceTimeHelper {
 			incomingCaller = try AppleScriptBridge.shared.queryIncomingCall()
 		} catch {
 			LogManager.log("Failed to query incoming FaceTime call: \(error)", level: .error)
-			
-			//Ignore -25211 (permission not granted)
-			if let error = error as? AppleScriptError, error.code != -25211 {
-				SentrySDK.capture(error: error)
-			}
 			return
 		}
 		
@@ -76,7 +70,6 @@ enum FaceTimeHelper {
 
 		//Notify clients
 		ConnectionManager.shared.send(faceTimeCaller: incomingCaller)
-		ConnectionManager.shared.sendPushNotification(faceTimeCaller: incomingCaller)
 	}
 	
 	enum InitiateCallResult {
@@ -118,7 +111,6 @@ enum FaceTimeHelper {
 			status = try AppleScriptBridge.shared.queryOutgoingCall()
 		} catch {
 			LogManager.log("Failed to query outgoing FaceTime call status: \(error)", level: .error)
-			SentrySDK.capture(error: error)
 			cancelAndNotify(result: .error(error))
 			return
 		}
@@ -131,7 +123,6 @@ enum FaceTimeHelper {
 			} catch {
 				//Report the error
 				LogManager.log("Failed to get active FaceTime link: \(error)", level: .error)
-				SentrySDK.capture(error: error)
 				cancelAndNotify(result: .error(error))
 				
 				//Leave the call

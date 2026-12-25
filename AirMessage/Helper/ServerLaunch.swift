@@ -9,32 +9,11 @@ import Foundation
 import AppKit
 
 /**
- Automatically sets the most appropriate data proxy
- - Returns: Whether a data proxy was set
- */
-func setDataProxyAuto() -> Bool {
-	switch PreferencesManager.shared.accountType {
-		case .direct:
-			ConnectionManager.shared.setProxy(DataProxyTCP(port: PreferencesManager.shared.serverPort))
-			return true
-		case .connect:
-			guard ConnectConfiguration.current != nil, let userID = PreferencesManager.shared.connectUserID else {
-				LogManager.log("Couldn't set default data proxy - missing Connect configuration or user ID", level: .notice)
-				return false
-			}
-			ConnectionManager.shared.setProxy(DataProxyConnect(userID: userID))
-			return true
-		case .unknown:
-			return false
-	}
-}
-
-/**
  * Checks for launch permissions and starts the server, or restarts it if it's already running
  */
 func launchServer() {
 	//Check for setup and permissions before launching
-	guard PreferencesManager.shared.accountType != .unknown && checkServerPermissions() else {
+	guard PreferencesManager.shared.isConfigured && checkServerPermissions() else {
 		NotificationNames.postUpdateUIState(.setup)
 		return
 	}
@@ -89,7 +68,7 @@ private var accessibilityWindow: NSWindowController?
 
 func updateFaceTimeIntegration() {
 	guard FaceTimeHelper.isSupported, PreferencesManager.shared.faceTimeIntegration,
-		  PreferencesManager.shared.accountType != .unknown else {
+		  PreferencesManager.shared.isConfigured else {
 		accessibilityWindow?.close()
 		accessibilityWindow = nil
 		FaceTimeHelper.stop()
@@ -114,16 +93,4 @@ func updateFaceTimeIntegration() {
 		return
 	}
 	FaceTimeHelper.startIncomingCallTimer()
-}
-
-/**
-* Stops the server and resets the state to setup
-*/
-func resetServer() {
-	PreferencesManager.shared.accountType = .unknown
-	updateFaceTimeIntegration()
-	NotificationNames.postUpdateSetupMode(true)
-	
-	ConnectionManager.shared.stop()
-	DatabaseManager.shared.stop()
 }

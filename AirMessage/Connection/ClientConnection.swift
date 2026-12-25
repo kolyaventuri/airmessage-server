@@ -6,7 +6,7 @@ import Foundation
 
 class ClientConnection {
 	let id: Int32
-	// File descriptors and relay identifiers can be reused while an old upload expires.
+	// File descriptors can be reused while an old upload expires.
 	let sessionID = UUID()
 	
 	//Overridable by subclasses
@@ -32,7 +32,7 @@ class ClientConnection {
 		 * The ID of the platform this device is running on
 		 * Examples:
 		 * - "android" (AirMessage for Android)
-		 * - "google chrome" (AirMessage for web)
+		 * - "chrome" (AirMessage for web)
 		 * - "windows" (AirMessage for Windows)
 		 */
 		let platformID: String

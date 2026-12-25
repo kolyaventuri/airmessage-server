@@ -3,105 +3,51 @@
 //
 
 import Foundation
-import Sentry
 
 let defaultServerPort = 1359
 
 class PreferencesManager {
-	public static let shared = PreferencesManager()
-	
-	private init() {}
-	
-	// MARK: UserDefaults
-	
-	private enum UDKeys: String, CaseIterable {
-		//Settings
-		case serverPort
-		case checkUpdates
-		case betaUpdates
-		case faceTimeIntegration
-		case accountType
-		
-		//Storage
-		case connectUserID
-		case connectEmailAddress
+	static let shared = PreferencesManager(defaults: .standard)
+	private let defaults: UserDefaults
+
+	init(defaults: UserDefaults) {
+		self.defaults = defaults
 	}
-	
-	///Registers default preferences values
+
+	private enum UDKeys: String {
+		case serverPort
+		case faceTimeIntegration
+		case isConfigured
+	}
+
 	func registerPreferences() {
-		UserDefaults.standard.register(defaults: [
+		// Older installations stored direct setup as the integer 0. A missing
+		// value must still open setup, even though integer(forKey:) returns 0.
+		if defaults.object(forKey: UDKeys.isConfigured.rawValue) == nil,
+		   defaults.object(forKey: "accountType") as? Int == 0 {
+			isConfigured = true
+		}
+		defaults.register(defaults: [
 			UDKeys.serverPort.rawValue: defaultServerPort,
-			UDKeys.checkUpdates.rawValue: true,
-			UDKeys.betaUpdates.rawValue: false,
-			UDKeys.faceTimeIntegration.rawValue: false,
-			UDKeys.accountType.rawValue: AccountType.unknown.rawValue
+			UDKeys.faceTimeIntegration.rawValue: false
 		])
 	}
-	
+
 	var serverPort: Int {
-		get {
-			UserDefaults.standard.integer(forKey: UDKeys.serverPort.rawValue)
-		}
-		set(newValue) {
-			UserDefaults.standard.set(newValue, forKey: UDKeys.serverPort.rawValue)
-		}
+		get { defaults.integer(forKey: UDKeys.serverPort.rawValue) }
+		set { defaults.set(newValue, forKey: UDKeys.serverPort.rawValue) }
 	}
-	
-	var checkUpdates: Bool {
-		get {
-			UserDefaults.standard.bool(forKey: UDKeys.checkUpdates.rawValue)
-		}
-		set(newValue) {
-			UserDefaults.standard.set(newValue, forKey: UDKeys.checkUpdates.rawValue)
-		}
-	}
-	
-	var betaUpdates: Bool {
-		get {
-			UserDefaults.standard.bool(forKey: UDKeys.betaUpdates.rawValue)
-		}
-		set(newValue) {
-			UserDefaults.standard.set(newValue, forKey: UDKeys.betaUpdates.rawValue)
-		}
-	}
-	
+
 	var faceTimeIntegration: Bool {
-		get {
-			UserDefaults.standard.bool(forKey: UDKeys.faceTimeIntegration.rawValue)
-		}
-		set(newValue) {
-			UserDefaults.standard.set(newValue, forKey: UDKeys.faceTimeIntegration.rawValue)
-		}
+		get { defaults.bool(forKey: UDKeys.faceTimeIntegration.rawValue) }
+		set { defaults.set(newValue, forKey: UDKeys.faceTimeIntegration.rawValue) }
 	}
-	
-	var accountType: AccountType {
-		get {
-			AccountType(rawValue: UserDefaults.standard.integer(forKey: UDKeys.accountType.rawValue))
-				?? AccountType.unknown
-		}
-		set(newValue) {
-			UserDefaults.standard.set(newValue.rawValue, forKey: UDKeys.accountType.rawValue)
-		}
+
+	var isConfigured: Bool {
+		get { defaults.bool(forKey: UDKeys.isConfigured.rawValue) }
+		set { defaults.set(newValue, forKey: UDKeys.isConfigured.rawValue) }
 	}
-	
-	var connectUserID: String? {
-		get {
-			UserDefaults.standard.string(forKey: UDKeys.connectUserID.rawValue)
-		}
-		set(newValue) {
-			UserDefaults.standard.set(newValue, forKey: UDKeys.connectUserID.rawValue)
-		}
-	}
-	
-	var connectEmailAddress: String? {
-		get {
-			UserDefaults.standard.string(forKey: UDKeys.connectEmailAddress.rawValue)
-		}
-		set(newValue) {
-			UserDefaults.standard.set(newValue, forKey: UDKeys.connectEmailAddress.rawValue)
-		}
-	}
-	
+
 	// MARK: Keychain
 	
 	private enum KeychainAccount: String, CaseIterable {
@@ -131,7 +77,6 @@ class PreferencesManager {
 				keychainInitialized = true
 			} catch {
 				LogManager.log("Failed to load Keychain values: \(error.localizedDescription)", level: .notice)
-				SentrySDK.capture(error: error)
 				
 				//Rethrow error
 				throw error
@@ -141,11 +86,8 @@ class PreferencesManager {
 	
 	private func setValue(_ value: String, for account: KeychainAccount) throws {
 		try runOnMain {
-			if value.isEmpty {
-				try KeychainManager.removeValue(for: account.rawValue)
-			} else {
-				try KeychainManager.setValue(value, for: account.rawValue)
-			}
+			guard !value.isEmpty else { throw KeychainError.emptyValue }
+			try KeychainManager.setValue(value, for: account.rawValue)
 			keychainValues[account.rawValue] = value
 		}
 	}

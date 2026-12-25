@@ -52,10 +52,6 @@ enum NHT: Int32 {
 	case sendFileNew = 404
 	case createChat = 405
 	
-	case softwareUpdateListing = 500
-	case softwareUpdateInstall = 501
-	case softwareUpdateError = 502
-	
 	case faceTimeCreateLink = 600 //Create a new FaceTime link
 	case faceTimeOutgoingInitiate = 601 //Initiate a new FaceTime call
 	case faceTimeOutgoingHandled = 602 //Notify a client that an outgoing call has been accepted or rejected
@@ -106,9 +102,4 @@ enum NSTOutgoingFaceTimeCallHandled: Int32 {
 	case accepted = 0
 	case rejected = 1
 	case error = 2
-}
-
-enum PushNotificationPayloadType: Int32 {
-	case message = 0
-	case faceTime = 1
 }

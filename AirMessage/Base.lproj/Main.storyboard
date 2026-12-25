@@ -370,17 +370,17 @@
                                 <rect key="frame" x="18" y="56" width="594" height="32"/>
                                 <textFieldCell key="cell" id="PEh-88-jev">
                                     <font key="font" metaFont="system"/>
-                                    <string key="title">AirMessage Server lives in your menu bar. Click the icon to check server status and configuration. To get started, please choose how you would like to set up your server.</string>
+                                    <string key="title">Set a server password, then connect from your device using this Mac’s address. You can check server status and change settings from the menu bar.</string>
                                     <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                                     <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                 </textFieldCell>
                                 <userDefinedRuntimeAttributes>
-                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="message.intro.body"/>
+                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="message.intro.direct"/>
                                 </userDefinedRuntimeAttributes>
                             </textField>
-                            <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="ndj-pf-12z">
-                                <rect key="frame" x="355" y="13" width="262" height="32"/>
-                                <buttonCell key="cell" type="push" title="Connect an Account (Recommended)" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="GjQ-Ae-fe3">
+                            <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="U3d-e9-3Nj">
+                                <rect key="frame" x="445" y="13" width="172" height="32"/>
+                                <buttonCell key="cell" type="push" title="Set Server Password…" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="UBL-4Y-lOF">
                                     <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                     <font key="font" metaFont="system"/>
                                     <string key="keyEquivalent" base64-UTF8="YES">
@@ -388,20 +388,7 @@ DQ
 </string>
                                 </buttonCell>
                                 <userDefinedRuntimeAttributes>
-                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.connect_account"/>
-                                </userDefinedRuntimeAttributes>
-                                <connections>
-                                    <segue destination="Y7F-lv-57a" kind="sheet" identifier="AccountConnect" id="Oa8-fk-piq"/>
-                                </connections>
-                            </button>
-                            <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="U3d-e9-3Nj">
-                                <rect key="frame" x="206" y="13" width="151" height="32"/>
-                                <buttonCell key="cell" type="push" title="Configure Manually" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="UBL-4Y-lOF">
-                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                    <font key="font" metaFont="system"/>
-                                </buttonCell>
-                                <userDefinedRuntimeAttributes>
-                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.configure_manually"/>
+                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.set_server_password"/>
                                 </userDefinedRuntimeAttributes>
                                 <connections>
                                     <segue destination="Skp-rU-QjG" kind="sheet" identifier="PasswordEntry" id="vea-fE-dcY"/>
@@ -415,22 +402,15 @@ DQ
                             <constraint firstItem="ct5-5b-MS8" firstAttribute="top" secondItem="X9u-yL-9XP" secondAttribute="top" constant="20" symbolic="YES" id="QRB-XR-wja"/>
                             <constraint firstItem="ct5-5b-MS8" firstAttribute="leading" secondItem="X9u-yL-9XP" secondAttribute="leading" constant="20" symbolic="YES" id="Suh-dy-oXq"/>
                             <constraint firstAttribute="width" constant="630" id="Vr4-0h-khG"/>
-                            <constraint firstItem="ndj-pf-12z" firstAttribute="leading" secondItem="U3d-e9-3Nj" secondAttribute="trailing" constant="12" symbolic="YES" id="W2C-gO-Q9K"/>
                             <constraint firstAttribute="trailing" secondItem="cwP-HO-5MA" secondAttribute="trailing" constant="20" symbolic="YES" id="YUN-cD-Zlp"/>
-                            <constraint firstItem="U3d-e9-3Nj" firstAttribute="baseline" secondItem="ndj-pf-12z" secondAttribute="baseline" id="ZZo-d8-LwJ"/>
-                            <constraint firstItem="ndj-pf-12z" firstAttribute="top" secondItem="cwP-HO-5MA" secondAttribute="bottom" constant="16" id="fWf-yN-lJF"/>
-                            <constraint firstAttribute="bottom" secondItem="ndj-pf-12z" secondAttribute="bottom" constant="20" symbolic="YES" id="kYy-1u-Pni"/>
+                            <constraint firstItem="U3d-e9-3Nj" firstAttribute="top" secondItem="cwP-HO-5MA" secondAttribute="bottom" constant="16" id="fWf-yN-lJF"/>
+                            <constraint firstAttribute="bottom" secondItem="U3d-e9-3Nj" secondAttribute="bottom" constant="20" symbolic="YES" id="kYy-1u-Pni"/>
                             <constraint firstItem="cwP-HO-5MA" firstAttribute="top" secondItem="ct5-5b-MS8" secondAttribute="bottom" constant="8" symbolic="YES" id="oNb-sq-IXp"/>
                             <constraint firstItem="cwP-HO-5MA" firstAttribute="leading" secondItem="X9u-yL-9XP" secondAttribute="leading" constant="20" symbolic="YES" id="sqp-fr-jKW"/>
                             <constraint firstAttribute="bottom" secondItem="VOw-pD-d3q" secondAttribute="bottom" id="uyB-la-D1S"/>
-                            <constraint firstAttribute="trailing" secondItem="ndj-pf-12z" secondAttribute="trailing" constant="20" symbolic="YES" id="ymx-N3-JnB"/>
+                            <constraint firstAttribute="trailing" secondItem="U3d-e9-3Nj" secondAttribute="trailing" constant="20" symbolic="YES" id="ymx-N3-JnB"/>
                         </constraints>
                     </view>
-                    <connections>
-                        <outlet property="connectButton" destination="ndj-pf-12z" id="ZT0-IU-4Yc"/>
-                        <outlet property="manualButton" destination="U3d-e9-3Nj" id="wG3-Po-zs0"/>
-                        <outlet property="introLabel" destination="cwP-HO-5MA" id="nFC-NH-3ri"/>
-                    </connections>
                 </viewController>
                 <customObject id="8y1-mM-H0H" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
             </objects>
@@ -441,11 +421,11 @@ DQ
             <objects>
                 <viewController title="Password Entry" id="Skp-rU-QjG" customClass="PasswordEntryViewController" customModule="AirMessage" customModuleProvider="target" sceneMemberID="viewController">
                     <view key="view" id="VRl-LV-N6r">
-                        <rect key="frame" x="0.0" y="0.0" width="300" height="171"/>
+                        <rect key="frame" x="0.0" y="0.0" width="300" height="178"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <subviews>
                             <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="OdL-ey-KB2">
-                                <rect key="frame" x="18" y="135" width="66" height="16"/>
+                                <rect key="frame" x="18" y="142" width="66" height="16"/>
                                 <textFieldCell key="cell" lineBreakMode="clipping" title="Password:" id="74T-oH-DMf">
                                     <font key="font" usesAppearanceFont="YES"/>
                                     <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -456,7 +436,7 @@ DQ
                                 </userDefinedRuntimeAttributes>
                             </textField>
                             <secureTextField verticalHuggingPriority="750" contentType="password" translatesAutoresizingMaskIntoConstraints="NO" id="SUs-bK-Xp5" userLabel="Password Field">
-                                <rect key="frame" x="20" y="106" width="260" height="21"/>
+                                <rect key="frame" x="20" y="106" width="260" height="28"/>
                                 <secureTextFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" drawsBackground="YES" usesSingleLineMode="YES" echosBullets="NO" id="mgy-op-aOs">
                                     <font key="font" metaFont="system"/>
                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -464,7 +444,7 @@ DQ
                                 </secureTextFieldCell>
                             </secureTextField>
                             <textField hidden="YES" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="uf5-Xa-mea" userLabel="Plaintext Field">
-                                <rect key="frame" x="20" y="106" width="260" height="21"/>
+                                <rect key="frame" x="20" y="106" width="260" height="28"/>
                                 <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" drawsBackground="YES" id="aHF-DV-xJ5">
                                     <font key="font" metaFont="system"/>
                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
@@ -558,7 +538,6 @@ Gw
                     </view>
                     <connections>
                         <outlet property="confirmButton" destination="hDo-y4-bKW" id="f8d-cp-N78"/>
-                        <outlet property="passwordToggle" destination="ZQi-ey-Bjp" id="Lie-mF-Pwd"/>
                         <outlet property="plainField" destination="uf5-Xa-mea" id="wz6-BU-7tu"/>
                         <outlet property="secureField" destination="SUs-bK-Xp5" id="r2k-K0-WY9"/>
                         <outlet property="strengthLabel" destination="LQg-F3-OBc" id="hjJ-De-ySU"/>
@@ -567,62 +546,6 @@ Gw
                 <customObject id="Lap-ri-Pup" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
             </objects>
             <point key="canvasLocation" x="-183" y="1000.5"/>
-        </scene>
-        <!--Account Sign-In-->
-        <scene sceneID="gvS-Ia-uZh">
-            <objects>
-                <viewController id="Y7F-lv-57a" userLabel="Account Sign-In" customClass="AccountConnectViewController" customModule="AirMessage" customModuleProvider="target" sceneMemberID="viewController">
-                    <view key="view" id="MDN-Zm-Nl6">
-                        <rect key="frame" x="0.0" y="0.0" width="490" height="530"/>
-                        <autoresizingMask key="autoresizingMask"/>
-                        <subviews>
-                            <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="MmA-aP-aD0">
-                                <rect key="frame" x="13" y="13" width="76" height="32"/>
-                                <buttonCell key="cell" type="push" title="Cancel" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="owC-Tf-IVG">
-                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                    <font key="font" metaFont="system"/>
-                                    <string key="keyEquivalent" base64-UTF8="YES">
-Gw
-</string>
-                                </buttonCell>
-                                <userDefinedRuntimeAttributes>
-                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.cancel"/>
-                                </userDefinedRuntimeAttributes>
-                                <connections>
-                                    <action selector="dismissController:" target="Y7F-lv-57a" id="i8n-Dc-3Ec"/>
-                                </connections>
-                            </button>
-                            <progressIndicator fixedFrame="YES" maxValue="100" displayedWhenStopped="NO" indeterminate="YES" style="spinning" translatesAutoresizingMaskIntoConstraints="NO" id="2Uh-lB-MyH">
-                                <rect key="frame" x="229" y="261" width="32" height="32"/>
-                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                            </progressIndicator>
-                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="dfJ-H5-Dj1">
-                                <rect key="frame" x="45" y="237" width="400" height="16"/>
-                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                                <textFieldCell key="cell" lineBreakMode="clipping" alignment="center" title="Checking your connection…" id="Opk-1u-xCG">
-                                    <font key="font" metaFont="system"/>
-                                    <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                </textFieldCell>
-                                <userDefinedRuntimeAttributes>
-                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="progress.check_connection"/>
-                                </userDefinedRuntimeAttributes>
-                            </textField>
-                        </subviews>
-                        <constraints>
-                            <constraint firstItem="MmA-aP-aD0" firstAttribute="leading" secondItem="MDN-Zm-Nl6" secondAttribute="leading" constant="20" symbolic="YES" id="H00-H7-ZLu"/>
-                            <constraint firstAttribute="bottom" secondItem="MmA-aP-aD0" secondAttribute="bottom" constant="20" symbolic="YES" id="v3t-y4-Tsl"/>
-                        </constraints>
-                    </view>
-                    <connections>
-                        <outlet property="cancelButton" destination="MmA-aP-aD0" id="juM-9x-qqK"/>
-                        <outlet property="loadingLabel" destination="dfJ-H5-Dj1" id="6IC-lC-ksK"/>
-                        <outlet property="loadingProgressIndicator" destination="2Uh-lB-MyH" id="li1-Xq-p63"/>
-                    </connections>
-                </viewController>
-                <customObject id="dks-Pl-4Ar" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="307" y="1144"/>
         </scene>
         <!--Window Controller-->
         <scene sceneID="PGN-Bk-eyb">
@@ -654,15 +577,15 @@ Gw
             <objects>
                 <viewController id="TFo-6b-9Gw" customClass="PreferencesViewController" customModule="AirMessage" customModuleProvider="target" sceneMemberID="viewController">
                     <view key="view" translatesAutoresizingMaskIntoConstraints="NO" id="Bee-76-wwb">
-                        <rect key="frame" x="0.0" y="0.0" width="540" height="376"/>
+                        <rect key="frame" x="0.0" y="0.0" width="540" height="248"/>
                         <subviews>
                             <stackView distribution="fill" orientation="vertical" alignment="leading" spacing="16" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="G6w-Jg-Lwu">
-                                <rect key="frame" x="20" y="20" width="500" height="336"/>
+                                <rect key="frame" x="20" y="20" width="500" height="208"/>
                                 <subviews>
-                                    <stackView distribution="fill" orientation="horizontal" alignment="centerY" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" ambiguous="YES" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="BoU-vA-LNw">
-                                        <rect key="frame" x="8" y="301" width="158" height="35"/>
+                                    <stackView distribution="fill" orientation="horizontal" alignment="centerY" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="BoU-vA-LNw">
+                                        <rect key="frame" x="8" y="173" width="188" height="35"/>
                                         <subviews>
-                                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" ambiguous="YES" translatesAutoresizingMaskIntoConstraints="NO" id="hfS-Ya-yHK">
+                                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="hfS-Ya-yHK">
                                                 <rect key="frame" x="-2" y="10" width="104" height="16"/>
                                                 <constraints>
                                                     <constraint firstAttribute="width" constant="100" id="5pz-t4-p2g"/>
@@ -676,12 +599,12 @@ Gw
                                                     <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="label.preferences.server_port"/>
                                                 </userDefinedRuntimeAttributes>
                                             </textField>
-                                            <textField verticalHuggingPriority="750" ambiguous="YES" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="8eS-Rq-H6a">
-                                                <rect key="frame" x="108" y="7" width="50" height="21"/>
+                                            <textField verticalHuggingPriority="750" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="8eS-Rq-H6a">
+                                                <rect key="frame" x="108" y="4" width="80" height="28"/>
                                                 <constraints>
-                                                    <constraint firstAttribute="width" constant="50" id="20y-g5-PAE"/>
+                                                    <constraint firstAttribute="width" constant="80" id="20y-g5-PAE"/>
                                                 </constraints>
-                                                <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" title="12345" drawsBackground="YES" id="o2c-Ca-xj3">
+                                                <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" title="1359" drawsBackground="YES" id="o2c-Ca-xj3">
                                                     <font key="font" metaFont="system"/>
                                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                                     <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -697,10 +620,10 @@ Gw
                                             <real value="3.4028234663852886e+38"/>
                                         </customSpacing>
                                     </stackView>
-                                    <stackView distribution="fill" orientation="horizontal" alignment="centerY" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" ambiguous="YES" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="kHd-ng-eVJ">
-                                        <rect key="frame" x="8" y="265" width="224" height="20"/>
+                                    <stackView distribution="fill" orientation="horizontal" alignment="centerY" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="kHd-ng-eVJ">
+                                        <rect key="frame" x="8" y="137" width="224" height="20"/>
                                         <subviews>
-                                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" ambiguous="YES" translatesAutoresizingMaskIntoConstraints="NO" id="VqC-80-DhV">
+                                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="VqC-80-DhV">
                                                 <rect key="frame" x="-2" y="2" width="104" height="16"/>
                                                 <constraints>
                                                     <constraint firstAttribute="width" constant="100" id="C3K-x0-oIY"/>
@@ -714,7 +637,7 @@ Gw
                                                     <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="label.preferences.security"/>
                                                 </userDefinedRuntimeAttributes>
                                             </textField>
-                                            <button verticalHuggingPriority="750" ambiguous="YES" translatesAutoresizingMaskIntoConstraints="NO" id="2HA-lj-PVN">
+                                            <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="2HA-lj-PVN">
                                                 <rect key="frame" x="101" y="-7" width="130" height="32"/>
                                                 <buttonCell key="cell" type="push" title="Edit Password…" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="cyh-F7-ZJC">
                                                     <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -737,73 +660,10 @@ Gw
                                             <real value="3.4028234663852886e+38"/>
                                         </customSpacing>
                                     </stackView>
-                                    <stackView distribution="fill" orientation="horizontal" alignment="top" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" ambiguous="YES" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="f0i-QC-VD5">
-                                        <rect key="frame" x="8" y="209" width="328" height="40"/>
+                                    <stackView distribution="fill" orientation="horizontal" alignment="top" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="bBU-17-EMb">
+                                        <rect key="frame" x="8" y="83" width="407" height="38"/>
                                         <subviews>
-                                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" ambiguous="YES" translatesAutoresizingMaskIntoConstraints="NO" id="J2T-Of-oIs">
-                                                <rect key="frame" x="-2" y="24" width="104" height="16"/>
-                                                <constraints>
-                                                    <constraint firstAttribute="width" constant="100" id="c14-fP-Nug"/>
-                                                </constraints>
-                                                <textFieldCell key="cell" lineBreakMode="clipping" alignment="right" title="Updates:" id="D0Z-kT-YfF">
-                                                    <font key="font" usesAppearanceFont="YES"/>
-                                                    <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                                </textFieldCell>
-                                                <userDefinedRuntimeAttributes>
-                                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="label.preferences.updates"/>
-                                                </userDefinedRuntimeAttributes>
-                                            </textField>
-                                            <stackView distribution="fill" orientation="vertical" alignment="leading" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" ambiguous="YES" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="C5k-Ch-qNL">
-                                                <rect key="frame" x="108" y="0.0" width="220" height="40"/>
-                                                <subviews>
-                                                    <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="64v-87-Mw3">
-                                                        <rect key="frame" x="-2" y="23" width="222" height="18"/>
-                                                        <buttonCell key="cell" type="check" title="Check for updates automatically" bezelStyle="regularSquare" imagePosition="left" state="on" inset="2" id="I19-xQ-Lhg">
-                                                            <behavior key="behavior" pushIn="YES" changeContents="YES" lightByContents="YES"/>
-                                                            <font key="font" metaFont="system"/>
-                                                        </buttonCell>
-                                                        <userDefinedRuntimeAttributes>
-                                                            <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.auto_update"/>
-                                                        </userDefinedRuntimeAttributes>
-                                                    </button>
-                                                    <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="7if-Yx-qbX">
-                                                        <rect key="frame" x="-2" y="-1" width="157" height="18"/>
-                                                        <buttonCell key="cell" type="check" title="Receive beta updates" bezelStyle="regularSquare" imagePosition="left" inset="2" id="VPa-3G-DaB">
-                                                            <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
-                                                            <font key="font" metaFont="system"/>
-                                                        </buttonCell>
-                                                        <userDefinedRuntimeAttributes>
-                                                            <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.beta_update"/>
-                                                        </userDefinedRuntimeAttributes>
-                                                        <connections>
-                                                            <action selector="onClickReceiveBetaUpdates:" target="TFo-6b-9Gw" id="R5b-UN-qBJ"/>
-                                                        </connections>
-                                                    </button>
-                                                </subviews>
-                                                <visibilityPriorities>
-                                                    <integer value="1000"/>
-                                                    <integer value="1000"/>
-                                                </visibilityPriorities>
-                                                <customSpacing>
-                                                    <real value="3.4028234663852886e+38"/>
-                                                    <real value="3.4028234663852886e+38"/>
-                                                </customSpacing>
-                                            </stackView>
-                                        </subviews>
-                                        <visibilityPriorities>
-                                            <integer value="1000"/>
-                                            <integer value="1000"/>
-                                        </visibilityPriorities>
-                                        <customSpacing>
-                                            <real value="3.4028234663852886e+38"/>
-                                            <real value="3.4028234663852886e+38"/>
-                                        </customSpacing>
-                                    </stackView>
-                                    <stackView distribution="fill" orientation="horizontal" alignment="top" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" ambiguous="YES" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="bBU-17-EMb">
-                                        <rect key="frame" x="8" y="155" width="407" height="38"/>
-                                        <subviews>
-                                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" ambiguous="YES" translatesAutoresizingMaskIntoConstraints="NO" id="KIL-hK-9WD">
+                                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="KIL-hK-9WD">
                                                 <rect key="frame" x="-2" y="22" width="104" height="16"/>
                                                 <constraints>
                                                     <constraint firstAttribute="width" constant="100" id="UlF-hJ-Kxj"/>
@@ -817,7 +677,7 @@ Gw
                                                     <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="label.preferences.facetime"/>
                                                 </userDefinedRuntimeAttributes>
                                             </textField>
-                                            <stackView distribution="fill" orientation="vertical" alignment="leading" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" ambiguous="YES" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="SV1-oA-H7x">
+                                            <stackView distribution="fill" orientation="vertical" alignment="leading" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="SV1-oA-H7x">
                                                 <rect key="frame" x="108" y="0.0" width="299" height="38"/>
                                                 <subviews>
                                                     <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="jdc-vN-R7q">
@@ -861,72 +721,13 @@ Gw
                                             <real value="3.4028234663852886e+38"/>
                                         </customSpacing>
                                     </stackView>
-                                    <stackView distribution="fill" orientation="horizontal" alignment="top" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" ambiguous="YES" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="Edq-C6-PJn">
-                                        <rect key="frame" x="8" y="83" width="478" height="56"/>
-                                        <subviews>
-                                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" ambiguous="YES" translatesAutoresizingMaskIntoConstraints="NO" id="J8s-N2-K8S">
-                                                <rect key="frame" x="-2" y="40" width="104" height="16"/>
-                                                <constraints>
-                                                    <constraint firstAttribute="width" constant="100" id="gJY-dl-Tpu"/>
-                                                </constraints>
-                                                <textFieldCell key="cell" lineBreakMode="clipping" alignment="right" title="Account:" id="O5n-ee-MjV">
-                                                    <font key="font" usesAppearanceFont="YES"/>
-                                                    <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                                </textFieldCell>
-                                                <userDefinedRuntimeAttributes>
-                                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="label.preferences.account"/>
-                                                </userDefinedRuntimeAttributes>
-                                            </textField>
-                                            <stackView distribution="fill" orientation="vertical" alignment="leading" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" ambiguous="YES" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="mtG-nG-jJM">
-                                                <rect key="frame" x="108" y="0.0" width="370" height="56"/>
-                                                <subviews>
-                                                    <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Ywt-us-HOW">
-                                                        <rect key="frame" x="-7" y="29" width="144" height="32"/>
-                                                        <buttonCell key="cell" type="push" title="Switch to Account" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="ohj-Mt-Qib">
-                                                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                                            <font key="font" metaFont="system"/>
-                                                        </buttonCell>
-                                                        <connections>
-                                                            <action selector="onClickSignOut:" target="TFo-6b-9Gw" id="WVI-ce-CMu"/>
-                                                        </connections>
-                                                    </button>
-                                                    <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" setsMaxLayoutWidthAtFirstLayout="YES" translatesAutoresizingMaskIntoConstraints="NO" id="jxh-hs-p0X">
-                                                        <rect key="frame" x="-2" y="0.0" width="374" height="28"/>
-                                                        <textFieldCell key="cell" id="9rX-SG-iNc">
-                                                            <font key="font" metaFont="smallSystem"/>
-                                                            <string key="title">This server is configured for manual access. Configure AirMessage on your phone to connect using this computer's internet address.</string>
-                                                            <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                                            <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                                        </textFieldCell>
-                                                    </textField>
-                                                </subviews>
-                                                <visibilityPriorities>
-                                                    <integer value="1000"/>
-                                                    <integer value="1000"/>
-                                                </visibilityPriorities>
-                                                <customSpacing>
-                                                    <real value="3.4028234663852886e+38"/>
-                                                    <real value="3.4028234663852886e+38"/>
-                                                </customSpacing>
-                                            </stackView>
-                                        </subviews>
-                                        <visibilityPriorities>
-                                            <integer value="1000"/>
-                                            <integer value="1000"/>
-                                        </visibilityPriorities>
-                                        <customSpacing>
-                                            <real value="3.4028234663852886e+38"/>
-                                            <real value="3.4028234663852886e+38"/>
-                                        </customSpacing>
-                                    </stackView>
-                                    <box verticalHuggingPriority="750" ambiguous="YES" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="Nfm-KG-3S9">
+                                    <box verticalHuggingPriority="750" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="Nfm-KG-3S9">
                                         <rect key="frame" x="0.0" y="64" width="500" height="5"/>
                                     </box>
-                                    <stackView orientation="horizontal" alignment="centerY" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" ambiguous="YES" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="nru-UD-n1o">
+                                    <stackView orientation="horizontal" alignment="centerY" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="nru-UD-n1o">
                                         <rect key="frame" x="8" y="0.0" width="492" height="50"/>
                                         <endViews>
-                                            <button verticalHuggingPriority="750" ambiguous="YES" misplaced="YES" translatesAutoresizingMaskIntoConstraints="NO" id="Hfm-yQ-Gm5">
+                                            <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Hfm-yQ-Gm5">
                                                 <rect key="frame" x="376" y="8" width="76" height="32"/>
                                                 <constraints>
                                                     <constraint firstAttribute="width" constant="80" id="qOY-z8-xD1"/>
@@ -942,10 +743,10 @@ Gw
                                                     <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.cancel"/>
                                                 </userDefinedRuntimeAttributes>
                                                 <connections>
-                                                    <action selector="onClickCloseWith_sender:" target="TFo-6b-9Gw" id="vQX-ef-WJZ"/>
+                                                    <action selector="onClickClose:" target="TFo-6b-9Gw" id="vQX-ef-WJZ"/>
                                                 </connections>
                                             </button>
-                                            <button verticalHuggingPriority="750" ambiguous="YES" misplaced="YES" translatesAutoresizingMaskIntoConstraints="NO" id="Ib1-Ba-BMe">
+                                            <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Ib1-Ba-BMe">
                                                 <rect key="frame" x="446" y="8" width="53" height="32"/>
                                                 <constraints>
                                                     <constraint firstAttribute="width" constant="80" id="ZGy-wU-rIW"/>
@@ -988,12 +789,8 @@ DQ
                                     <integer value="1000"/>
                                     <integer value="1000"/>
                                     <integer value="1000"/>
-                                    <integer value="1000"/>
-                                    <integer value="1000"/>
                                 </visibilityPriorities>
                                 <customSpacing>
-                                    <real value="3.4028234663852886e+38"/>
-                                    <real value="3.4028234663852886e+38"/>
                                     <real value="3.4028234663852886e+38"/>
                                     <real value="3.4028234663852886e+38"/>
                                     <real value="3.4028234663852886e+38"/>
@@ -1010,82 +807,12 @@ DQ
                         </constraints>
                     </view>
                     <connections>
-                        <outlet property="buttonSignOut" destination="Ywt-us-HOW" id="1Ul-x1-G50"/>
-                        <outlet property="checkboxAutoUpdate" destination="64v-87-Mw3" id="Coh-fL-oYO"/>
-                        <outlet property="checkboxBetaUpdate" destination="7if-Yx-qbX" id="ABN-ED-Lze"/>
                         <outlet property="checkboxFaceTime" destination="jdc-vN-R7q" id="Bdz-Jl-giU"/>
                         <outlet property="groupFaceTime" destination="bBU-17-EMb" id="tYe-K6-CYb"/>
-                        <outlet property="groupUpdates" destination="f0i-QC-VD5" id="yto-rU-Bc6"/>
-                        <outlet property="groupPort" destination="BoU-vA-LNw" id="tag-vL-ABk"/>
                         <outlet property="inputPort" destination="8eS-Rq-H6a" id="8Ic-jr-MJz"/>
-                        <outlet property="labelSignOut" destination="jxh-hs-p0X" id="Ty6-Gy-jbN"/>
                     </connections>
                 </viewController>
                 <customObject id="QKv-tJ-wjm" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
-                <stackView distribution="fill" orientation="horizontal" alignment="top" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" id="LpO-oD-MT5">
-                    <rect key="frame" x="0.0" y="0.0" width="328" height="40"/>
-                    <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <subviews>
-                        <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="JzJ-SI-Lfz">
-                            <rect key="frame" x="-2" y="24" width="104" height="16"/>
-                            <constraints>
-                                <constraint firstAttribute="width" constant="100" id="lsu-hJ-yOC"/>
-                            </constraints>
-                            <textFieldCell key="cell" lineBreakMode="clipping" alignment="right" title="Updates:" id="C93-vE-fTH">
-                                <font key="font" usesAppearanceFont="YES"/>
-                                <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                            </textFieldCell>
-                            <userDefinedRuntimeAttributes>
-                                <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="label.preferences.updates"/>
-                            </userDefinedRuntimeAttributes>
-                        </textField>
-                        <stackView distribution="fill" orientation="vertical" alignment="leading" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="WST-Kd-3nM">
-                            <rect key="frame" x="108" y="0.0" width="220" height="40"/>
-                            <subviews>
-                                <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="2G8-3z-hYi">
-                                    <rect key="frame" x="-2" y="23" width="222" height="18"/>
-                                    <buttonCell key="cell" type="check" title="Check for updates automatically" bezelStyle="regularSquare" imagePosition="left" state="on" inset="2" id="SDB-Dx-vEj">
-                                        <behavior key="behavior" pushIn="YES" changeContents="YES" lightByContents="YES"/>
-                                        <font key="font" metaFont="system"/>
-                                    </buttonCell>
-                                    <userDefinedRuntimeAttributes>
-                                        <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.auto_update"/>
-                                    </userDefinedRuntimeAttributes>
-                                </button>
-                                <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="Eh0-dF-sfS">
-                                    <rect key="frame" x="-2" y="-1" width="157" height="18"/>
-                                    <buttonCell key="cell" type="check" title="Receive beta updates" bezelStyle="regularSquare" imagePosition="left" inset="2" id="rN5-uR-LUq">
-                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
-                                        <font key="font" metaFont="system"/>
-                                    </buttonCell>
-                                    <userDefinedRuntimeAttributes>
-                                        <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.beta_update"/>
-                                    </userDefinedRuntimeAttributes>
-                                    <connections>
-                                        <action selector="onClickReceiveBetaUpdates:" target="TFo-6b-9Gw" id="zMT-sZ-81R"/>
-                                    </connections>
-                                </button>
-                            </subviews>
-                            <visibilityPriorities>
-                                <integer value="1000"/>
-                                <integer value="1000"/>
-                            </visibilityPriorities>
-                            <customSpacing>
-                                <real value="3.4028234663852886e+38"/>
-                                <real value="3.4028234663852886e+38"/>
-                            </customSpacing>
-                        </stackView>
-                    </subviews>
-                    <visibilityPriorities>
-                        <integer value="1000"/>
-                        <integer value="1000"/>
-                    </visibilityPriorities>
-                    <customSpacing>
-                        <real value="3.4028234663852886e+38"/>
-                        <real value="3.4028234663852886e+38"/>
-                    </customSpacing>
-                </stackView>
             </objects>
             <point key="canvasLocation" x="-867" y="930"/>
         </scene>
@@ -1635,181 +1362,6 @@ DQ
                 <customObject id="bnK-X4-hwq" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
             </objects>
             <point key="canvasLocation" x="1459" y="1426"/>
-        </scene>
-        <!--Window Controller-->
-        <scene sceneID="BWc-qD-bnd">
-            <objects>
-                <windowController storyboardIdentifier="SoftwareUpdate" showSeguePresentationStyle="single" id="39P-PF-iMd" sceneMemberID="viewController">
-                    <window key="window" title="Software Update" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" releasedWhenClosed="NO" visibleAtLaunch="NO" frameAutosaveName="" animationBehavior="default" id="MOQ-X8-9pb">
-                        <windowStyleMask key="styleMask" titled="YES" closable="YES" miniaturizable="YES"/>
-                        <windowPositionMask key="initialPositionMask" leftStrut="YES" rightStrut="YES" topStrut="YES" bottomStrut="YES"/>
-                        <rect key="contentRect" x="425" y="473" width="480" height="270"/>
-                        <rect key="screenRect" x="0.0" y="0.0" width="2560" height="1440"/>
-                        <view key="contentView" id="lYz-mY-XaV">
-                            <rect key="frame" x="0.0" y="0.0" width="480" height="270"/>
-                            <autoresizingMask key="autoresizingMask"/>
-                        </view>
-                        <userDefinedRuntimeAttributes>
-                            <userDefinedRuntimeAttribute type="string" keyPath="localizedTitle" value="label.software_update"/>
-                        </userDefinedRuntimeAttributes>
-                        <connections>
-                            <outlet property="delegate" destination="39P-PF-iMd" id="C1L-Q5-THS"/>
-                        </connections>
-                    </window>
-                    <connections>
-                        <segue destination="41f-th-T07" kind="relationship" relationship="window.shadowedContentViewController" id="ZDg-cv-U5n"/>
-                    </connections>
-                </windowController>
-                <customObject id="sEx-Yg-yNf" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="-889" y="1379"/>
-        </scene>
-        <!--Software Update View Controller-->
-        <scene sceneID="3WM-bE-P2p">
-            <objects>
-                <viewController showSeguePresentationStyle="single" id="41f-th-T07" customClass="SoftwareUpdateViewController" customModule="AirMessage" customModuleProvider="target" sceneMemberID="viewController">
-                    <view key="view" misplaced="YES" id="NTk-Kw-POG">
-                        <rect key="frame" x="0.0" y="0.0" width="666" height="345"/>
-                        <autoresizingMask key="autoresizingMask"/>
-                        <subviews>
-                            <imageView horizontalHuggingPriority="251" verticalHuggingPriority="251" translatesAutoresizingMaskIntoConstraints="NO" id="5Jj-re-55A">
-                                <rect key="frame" x="16" y="259" width="64" height="64"/>
-                                <constraints>
-                                    <constraint firstAttribute="width" constant="64" id="6af-io-9SQ"/>
-                                    <constraint firstAttribute="height" constant="64" id="HxN-YI-CJE"/>
-                                </constraints>
-                                <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" image="AppIconResource" id="amC-sT-ATV"/>
-                            </imageView>
-                            <stackView distribution="fill" orientation="vertical" alignment="leading" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="qln-JE-dUV">
-                                <rect key="frame" x="96" y="16" width="550" height="307"/>
-                                <subviews>
-                                    <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="0aB-HU-2o1">
-                                        <rect key="frame" x="-2" y="288" width="304" height="19"/>
-                                        <textFieldCell key="cell" lineBreakMode="clipping" title="A new version of AirMessage is available!" id="Ne4-95-tzP">
-                                            <font key="font" metaFont="systemBold" size="15"/>
-                                            <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                            <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                        </textFieldCell>
-                                        <userDefinedRuntimeAttributes>
-                                            <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="message.update.title"/>
-                                        </userDefinedRuntimeAttributes>
-                                    </textField>
-                                    <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="FhY-C3-Y1U">
-                                        <rect key="frame" x="-2" y="264" width="554" height="16"/>
-                                        <textFieldCell key="cell" title="AirMessage Server 2.0 is available - you have 1.5. Would you like to download it now?" id="c7E-6N-uOg">
-                                            <font key="font" metaFont="system"/>
-                                            <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                            <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                        </textFieldCell>
-                                    </textField>
-                                    <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="VV2-qy-Mns">
-                                        <rect key="frame" x="-2" y="240" width="101" height="16"/>
-                                        <textFieldCell key="cell" lineBreakMode="clipping" title="Release Notes:" id="gHZ-Jf-doy">
-                                            <font key="font" metaFont="systemBold"/>
-                                            <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                            <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                        </textFieldCell>
-                                        <userDefinedRuntimeAttributes>
-                                            <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="message.update.release_notes"/>
-                                        </userDefinedRuntimeAttributes>
-                                    </textField>
-                                    <containerView translatesAutoresizingMaskIntoConstraints="NO" id="rSD-50-pXn">
-                                        <rect key="frame" x="0.0" y="32" width="550" height="200"/>
-                                        <constraints>
-                                            <constraint firstAttribute="height" constant="200" id="XXR-DJ-Qcz"/>
-                                        </constraints>
-                                    </containerView>
-                                    <stackView orientation="horizontal" alignment="centerY" spacing="16" horizontalStackHuggingPriority="249.99998474121094" verticalStackHuggingPriority="249.99998474121094" detachesHiddenViews="YES" translatesAutoresizingMaskIntoConstraints="NO" id="xsY-uQ-l0m">
-                                        <rect key="frame" x="0.0" y="0.0" width="550" height="24"/>
-                                        <endViews>
-                                            <button verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="aCF-jq-CyX">
-                                                <rect key="frame" x="300" y="-5" width="137" height="32"/>
-                                                <buttonCell key="cell" type="push" title="Remind Me Later" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="dMP-ac-Am5">
-                                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                                    <font key="font" metaFont="system"/>
-                                                    <string key="keyEquivalent" base64-UTF8="YES">
-Gw
-</string>
-                                                </buttonCell>
-                                                <userDefinedRuntimeAttributes>
-                                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.remind_me_later"/>
-                                                </userDefinedRuntimeAttributes>
-                                                <connections>
-                                                    <action selector="onRemindLater:" target="41f-th-T07" id="X2h-Wv-XM6"/>
-                                                </connections>
-                                            </button>
-                                            <button verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="l0u-ng-8so">
-                                                <rect key="frame" x="439" y="-5" width="118" height="32"/>
-                                                <buttonCell key="cell" type="push" title="Install Update" bezelStyle="rounded" alignment="center" borderStyle="border" imageScaling="proportionallyDown" inset="2" id="zg0-ne-thA">
-                                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                                    <font key="font" metaFont="system"/>
-                                                    <string key="keyEquivalent" base64-UTF8="YES">
-DQ
-</string>
-                                                </buttonCell>
-                                                <userDefinedRuntimeAttributes>
-                                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="action.install_update"/>
-                                                </userDefinedRuntimeAttributes>
-                                                <connections>
-                                                    <action selector="onInstallUpdate:" target="41f-th-T07" id="Q1Z-Hf-Ao1"/>
-                                                </connections>
-                                            </button>
-                                        </endViews>
-                                        <constraints>
-                                            <constraint firstAttribute="height" constant="24" id="E03-ah-drB"/>
-                                        </constraints>
-                                        <visibilityPriorities>
-                                            <integer value="1000"/>
-                                            <integer value="1000"/>
-                                        </visibilityPriorities>
-                                        <customSpacing>
-                                            <real value="3.4028234663852886e+38"/>
-                                            <real value="3.4028234663852886e+38"/>
-                                        </customSpacing>
-                                    </stackView>
-                                </subviews>
-                                <constraints>
-                                    <constraint firstItem="rSD-50-pXn" firstAttribute="leading" secondItem="qln-JE-dUV" secondAttribute="leading" id="Kwm-CT-Xgz"/>
-                                    <constraint firstItem="FhY-C3-Y1U" firstAttribute="leading" secondItem="qln-JE-dUV" secondAttribute="leading" id="PZO-ov-hnc"/>
-                                    <constraint firstAttribute="trailing" secondItem="FhY-C3-Y1U" secondAttribute="trailing" id="Qic-oe-36d"/>
-                                    <constraint firstAttribute="trailing" secondItem="rSD-50-pXn" secondAttribute="trailing" id="dxX-TW-hNc"/>
-                                    <constraint firstAttribute="width" constant="550" id="eDn-HM-gFJ"/>
-                                    <constraint firstAttribute="trailing" secondItem="xsY-uQ-l0m" secondAttribute="trailing" id="jg2-tU-utq"/>
-                                    <constraint firstItem="xsY-uQ-l0m" firstAttribute="leading" secondItem="qln-JE-dUV" secondAttribute="leading" id="rd8-xP-Tnt"/>
-                                </constraints>
-                                <visibilityPriorities>
-                                    <integer value="1000"/>
-                                    <integer value="1000"/>
-                                    <integer value="1000"/>
-                                    <integer value="1000"/>
-                                    <integer value="1000"/>
-                                </visibilityPriorities>
-                                <customSpacing>
-                                    <real value="3.4028234663852886e+38"/>
-                                    <real value="3.4028234663852886e+38"/>
-                                    <real value="3.4028234663852886e+38"/>
-                                    <real value="3.4028234663852886e+38"/>
-                                    <real value="3.4028234663852886e+38"/>
-                                </customSpacing>
-                            </stackView>
-                        </subviews>
-                        <constraints>
-                            <constraint firstItem="qln-JE-dUV" firstAttribute="top" secondItem="NTk-Kw-POG" secondAttribute="top" constant="16" id="7eK-MA-Wff"/>
-                            <constraint firstAttribute="bottom" secondItem="qln-JE-dUV" secondAttribute="bottom" constant="16" id="IWv-Po-3Mr"/>
-                            <constraint firstItem="qln-JE-dUV" firstAttribute="leading" secondItem="5Jj-re-55A" secondAttribute="trailing" constant="16" id="Jt2-tT-Xsh"/>
-                            <constraint firstItem="5Jj-re-55A" firstAttribute="top" secondItem="NTk-Kw-POG" secondAttribute="top" constant="16" id="Yj0-Pq-yEc"/>
-                            <constraint firstItem="5Jj-re-55A" firstAttribute="leading" secondItem="NTk-Kw-POG" secondAttribute="leading" constant="16" id="fGn-of-k2o"/>
-                            <constraint firstAttribute="trailing" secondItem="qln-JE-dUV" secondAttribute="trailing" constant="20" symbolic="YES" id="ml1-zo-rd9"/>
-                        </constraints>
-                    </view>
-                    <connections>
-                        <outlet property="descriptionLabel" destination="FhY-C3-Y1U" id="0vP-yC-zh0"/>
-                        <outlet property="webViewContainer" destination="rSD-50-pXn" id="bD8-UQ-6YH"/>
-                    </connections>
-                </viewController>
-                <customObject id="Wb5-vP-V9z" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="-814" y="1834"/>
         </scene>
         <!--Accessibility Access View Controller-->
         <scene sceneID="5ep-ML-nt2">

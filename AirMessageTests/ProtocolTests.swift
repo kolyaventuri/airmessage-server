@@ -30,9 +30,8 @@ private final class LoopbackObserver: DataProxyDelegate {
 		started.fulfill()
 	}
 
-	func dataProxy(_ dataProxy: DataProxy, didStopWithState state: ServerState, isRecoverable: Bool) {
+	func dataProxy(_ dataProxy: DataProxy, didStopWithState state: ServerState) {
 		XCTAssertEqual(state, .stopped)
-		XCTAssertFalse(isRecoverable)
 		stopped = true
 	}
 
@@ -204,6 +203,35 @@ final class ProtocolTests: XCTestCase {
 		XCTAssertFalse(client.write(data: Data([0x01]), isEncrypted: false))
 	}
 
+	func testServerDisconnectReleasesReaderAndSignalsEOF() throws {
+		var sockets: [Int32] = [-1, -1]
+		guard socketpair(AF_UNIX, SOCK_STREAM, 0, &sockets) == 0 else {
+			return XCTFail("Could not create a local socket pair")
+		}
+		let handle = FileHandle(fileDescriptor: sockets[0], closeOnDealloc: true)
+		let peer = FileHandle(fileDescriptor: sockets[1], closeOnDealloc: true)
+		defer { try? peer.close() }
+		let observer = DirectSocketObserver()
+		observer.disconnected.assertForOverFulfill = true
+		let client = ClientConnectionTCP(id: sockets[0], handle: handle, address: "socketpair", delegate: observer)
+		let reader = DispatchQueue(label: "AirMessageTests.server-disconnect")
+		client.start(on: reader)
+		defer { client.stop() }
+		try peer.write(contentsOf: Data([0, 0, 0, 3, 1, 0xab, 0x00, 0xcd]))
+		wait(for: [observer.received], timeout: 3)
+
+		// Reject a connection while the peer is waiting for our response.
+		XCTAssertTrue(client.write(data: Data([0x01]), isEncrypted: false))
+		client.stop()
+		let finished = expectation(description: "Socket reader returned")
+		reader.async { finished.fulfill() }
+		wait(for: [observer.disconnected, finished], timeout: 3)
+		var bytes = [UInt8](repeating: 0, count: 6)
+		XCTAssertEqual(recv(peer.fileDescriptor, &bytes, 6, MSG_DONTWAIT), 6)
+		XCTAssertEqual(bytes, [0, 0, 0, 1, 0, 1])
+		XCTAssertEqual(recv(peer.fileDescriptor, &bytes, 1, MSG_DONTWAIT), 0)
+	}
+
 	func testRejectsInvalidDirectHeaders() {
 		for length: Int32 in [.min, -1, 0, Int32(CommConst.maxPacketAllocation), .max] {
 			var header = BytePacker()
@@ -231,5 +259,56 @@ final class ProtocolTests: XCTestCase {
 			XCTAssertThrowsError(try CompressionPipeDeflate(chunkSize: size))
 			XCTAssertThrowsError(try CompressionPipeInflate(chunkSize: size))
 		}
+	}
+}
+
+private final class HandshakeRecorder: DataProxy {
+	weak var delegate: DataProxyDelegate?
+	let connections: [ClientConnection] = []
+	let connectionsLock = ReadWriteLock()
+	var messages: [Data] = []
+	var disconnected: ClientConnection?
+
+	func startServer() { XCTFail("The handshake test must not start a listener") }
+	func stopServer() {}
+	func disconnect(client: ClientConnection) { disconnected = client }
+
+	func send(message data: Data, to client: ClientConnection?, encrypt: Bool, onSent: (() -> Void)?) {
+		XCTAssertFalse(encrypt)
+		messages.append(data)
+		onSent?()
+	}
+}
+
+extension ProtocolTests {
+	@MainActor
+	func testDirectHandshakeRequiresPasswordProof() throws {
+		let recorder = HandshakeRecorder()
+		let client = ClientConnection(id: 1)
+		defer { client.cancelAllTimers() }
+		let manager = ConnectionManager()
+		manager.dataProxy(recorder, didConnectClient: client, totalCount: 1)
+
+		var intro = AirPacker(from: try XCTUnwrap(recorder.messages.first))
+		XCTAssertEqual(try intro.unpackInt(), 100)
+		XCTAssertEqual(try intro.unpackInt(), 5)
+		XCTAssertEqual(try intro.unpackInt(), 5)
+		XCTAssertTrue(try intro.unpackBool())
+		let challenge = try intro.unpackPayload()
+		XCTAssertEqual(challenge.count, 32)
+		XCTAssertEqual(challenge, client.transmissionCheck)
+
+		var plain = AirPacker()
+		plain.pack(int: NHT.authentication.rawValue)
+		plain.pack(string: "installation")
+		plain.pack(string: "test device")
+		plain.pack(string: "web")
+		manager.dataProxy(recorder, didReceive: plain.data, from: client, wasEncrypted: false)
+		XCTAssertNil(client.registration)
+		XCTAssertTrue(recorder.disconnected === client)
+		XCTAssertEqual(recorder.messages.count, 2)
+		var rejection = AirPacker(from: try XCTUnwrap(recorder.messages.last))
+		XCTAssertEqual(try rejection.unpackInt(), NHT.authentication.rawValue)
+		XCTAssertEqual(try rejection.unpackInt(), NSTAuth.unauthorized.rawValue)
 	}
 }

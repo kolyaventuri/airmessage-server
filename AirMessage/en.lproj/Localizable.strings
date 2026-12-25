@@ -10,23 +10,13 @@
 "action.done"="Done";
 "action.retry"="Retry";
 "action.cancel"="Cancel";
-"action.reauthenticate"="Sign In Again";
-"action.sign_out"="Sign Out";
 "action.preferences"="Preferences…";
-"action.switch_to_account"="Switch to Account";
-"action.receive_beta_updates"="Receive Beta Updates";
-"action.connect_account"="Connect an Account (Recommended)";
-"action.configure_manually"="Configure Manually";
+"action.set_server_password"="Set Server Password…";
 "action.open_full_disk_access"="Open Full Disk Access Settings";
 "action.open_automation_settings"="Open Automation Settings";
 "action.open_accessibility_settings"="Open Accessibility Settings";
 "action.edit_password"="Edit Password…";
-"action.auto_update"="Check for updates automatically";
-"action.beta_update"="Receive beta updates";
 "action.facetime_integration"="Enable FaceTime integration (Experimental)";
-"action.remind_me_later"="Remind Me Later";
-"action.install_update"="Download Update";
-"action.check_for_updates"="Check for Updates…";
 "action.about_airmessage"="About AirMessage";
 "action.quit_airmessage"="Quit AirMessage";
 
@@ -46,18 +36,13 @@
 "label.preferences"="Preferences";
 "label.preferences.server_port"="Server Port:";
 "label.preferences.security"="Security:";
-"label.preferences.updates"="Updates:";
 "label.preferences.facetime"="FaceTime:";
-"label.preferences.account"="Account:";
-
-"label.software_update"="Software Update";
 
 "label.client_log"="Client Log";
 "label.currently_connected"="Currently connected";
 
 "message.intro.title"="Welcome to AirMessage Server!";
 "message.intro.direct"="Set a server password, then connect from your device using this Mac’s address. You can check server status and change settings from the menu bar.";
-"message.intro.body"="AirMessage Server lives in your menu bar. Click the icon to check server status and configuration. To get started, please choose how you would like to set up your server.";
 
 "message.keychain.error"="Failed to load Keychain data";
 
@@ -81,58 +66,14 @@
 
 "message.status.setup"="Waiting for Setup";
 "message.status.starting"="Server Starting…";
-"message.status.connecting"="Trying to Connect…";
 "message.status.running"="Server Running";
 "message.status.stopped"="Server Stopped";
 
 "message.status.error.database"="Couldn't Connect to Database";
-"message.status.error.internal"="An Internal Error Occurred";
-"message.status.error.external"="An External Error Occurred";
-"message.status.error.internet"="No Internet Connection";
 "message.status.error.keychain"="Couldn't Access Keychain";
 "message.status.error.port_unavailable"="Port Already In Use";
 "message.status.error.port_error"="Failed to Prepare Port";
-"message.status.error.bad_request"="Communications Error";
-"message.status.error.outdated"="App Out Of Date";
-"message.status.error.account_validation"="Account Not Available";
-"message.status.error.token_refresh"="Device Not Registered";
-"message.status.error.no_activation"="Account Not Activated";
-"message.status.error.account_conflict"="Signed In From Another Location";
 
-"message.preference.account_manual"="This server is configured for manual access. Configure AirMessage on your phone to connect using this computer's internet address.";
-"message.preference.account_connect"="This server is configured for %@. Sign in to AirMessage on your smartphone, tablet, or PC to get messaging.";
 "message.enter_server_port"="Please enter a server port";
 "message.invalid_server_port"="%@ cannot be used as a server port";
 "message.facetime_integration"="Make and receive FaceTime calls on Android and the web";
-
-"message.reset.title.direct"="Do you want to reconfigure AirMessage Server?";
-"message.reset.title.connect"="Do you want to sign out of AirMessage Server?";
-"message.reset.subtitle"="Until you set up AirMessage Server again, you won't be able to receive messages on any AirMessage devices.";
-
-"message.beta_enrollment.title"="Do you want to receive beta updates?";
-"message.beta_enrollment.description"="Beta updates may be unstable, and will also require you to be enrolled in the beta program for AirMessage for Android";
-
-"message.beta_unenrollment.title"="You will no longer receive beta updates";
-"message.beta_unenrollment.description"="Please note that you may still be running a beta version of AirMessage";
-
-"message.update.title"="A new version of AirMessage is available!";
-"message.update.available"="AirMessage Server %1$@ is available — you have %2$@. Would you like to download it now?";
-"message.update.release_notes"="Release Notes:";
-"message.update.uptodate.title"="You’re up to date!";
-"message.update.uptodate.description"="AirMessage Server %1$@ is currently the newest version available.";
-"message.update.error.title"="An error occurred while checking for updates";
-"message.update.error.parse"="Couldn't download update details, please try again later.";
-"message.update.error.download"="Couldn't download update file";
-"message.update.error.invalid_package"="An invalid update package was received";
-"message.update.error.internal"="An internal error occurred while processing this update";
-"message.update.error.readonly_volume"="Please move AirMessage to the Applications folder and try again";
-"message.update.error.os_compat"="Please update to macOS %d.%d.%d and try again.";
-
-"message.register.error.title"="Failed to register this computer";
-"message.register.error.sign_in"="An error occurred while trying to sign in";
-
-"message.register.success.title"="Computer registered";
-"message.register.success.description"="To get messaging, sign in to AirMessage on your phone or computer with the same account";
-
-"progress.check_connection"="Checking your connection…";
-"progress.install_update"="Installing update…";

@@ -4,13 +4,3 @@ ARCHS = arm64
 // Local builds are ad hoc signed and use their own preferences and Keychain service.
 AIR_MESSAGE_BUNDLE_ID = co.kolya.AirMessageServer
 CODE_SIGN_IDENTITY = -
-
-// Optional services. Override in the untracked Secrets.xcconfig beside this file.
-FIREBASE_API_KEY =
-GOOGLE_OAUTH_CLIENT_ID =
-GOOGLE_OAUTH_CLIENT_SECRET =
-CONNECT_ENDPOINT =
-SENTRY_DSN =
-UPDATE_BASE_URL =
-
-#include? "Secrets.xcconfig"

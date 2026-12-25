@@ -63,7 +63,8 @@ class ClientConnectionTCP: ClientConnection {
 					self.delegate?.clientConnectionTCP(self, didReceive: packetContent, isEncrypted: isEncrypted)
 				}
 			} catch {
-				//Log and disconnect
+				// Local shutdown also wakes a pending read.
+				guard self?.isRunning.value == true else { return }
 				LogManager.log("An error occurred while reading client data: \(error)", level: .notice)
 				self?.stop()
 			}
@@ -84,13 +85,10 @@ class ClientConnectionTCP: ClientConnection {
 		//Update the connected property
 		isConnected.value = false
 		
-		//Close the file handle
-		do {
-			try handle.close()
-		} catch {
-			LogManager.log("An error occurred while closing a client handle: \(error)", level: .notice)
-		}
-		
+		// Wake blocked reads and writes before releasing the socket. FileHandle
+		// owns the descriptor (closeOnDealloc) until in-flight I/O finishes.
+		_ = shutdown(handle.fileDescriptor, SHUT_RDWR)
+
 		//Cancel timers
 		cancelAllTimers()
 		

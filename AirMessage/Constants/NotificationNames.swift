@@ -17,8 +17,6 @@ class NotificationNames {
 	static let updateConnectionCount = NSNotification.Name("updateConnectionCount")
 	static let updateConnectionCountParam = "count"
 	
-	static let signOut = NSNotification.Name("signOut")
-	
 	/**
 	 Posts a UI state update to `NotificationCenter` in a thread-safe manner
 	 */

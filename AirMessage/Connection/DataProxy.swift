@@ -11,21 +11,6 @@ protocol DataProxy: AnyObject {
 	var delegate: DataProxyDelegate? { get set }
 	
 	/**
-	 Gets the non-localized name of this proxy
-	 */
-	var name: String { get }
-	
-	/**
-	 Gets whether this protocol requires the server to actively maintain connections
-	 */
-	var requiresPersistence: Bool { get }
-	
-	/**
-	 Gets whether this protocol supports push notifications
-	 */
-	var supportsPushNotifications: Bool { get }
-	
-	/**
 	 Gets a list of connected clients
 	 */
 	var connections: [ClientConnection] { get }
@@ -50,14 +35,6 @@ protocol DataProxy: AnyObject {
 	   - onSent: A callback invoked when the message is sent, or nil to ignore
 	 */
 	func send(message data: Data, to client: ClientConnection?, encrypt: Bool, onSent: (() -> Void)?)
-	
-	/**
-	 Sends a push notification to notify all disconnected clients of new information
-	 - Parameters:
-	   - data: The data to send
-	   - version: The version number to attach to this data
-	 */
-	func send(pushNotification data: Data, version: Int)
 	
 	/**
 	 Disconnects a client from this server

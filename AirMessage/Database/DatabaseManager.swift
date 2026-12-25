@@ -125,26 +125,6 @@ class DatabaseManager {
 				ConnectionManager.shared.send(modifierUpdate: combinedModifiers)
 			}
 			
-			//Send push notifications
-			ConnectionManager.shared.sendPushNotification(
-				messages: conversationItems.compactMap { conversationItem in
-					//Only notify incoming messages
-					if let message = conversationItem as? MessageInfo, message.sender != nil {
-						return message
-					} else {
-						return nil
-					}
-				},
-				modifiers: looseModifiers.filter { modifier in
-					//Only notify incoming tapbacks
-					if let tapback = modifier as? TapbackModifierInfo, tapback.sender != nil {
-						return true
-					} else {
-						return false
-					}
-				}
-			)
-			
 			//Notify clients of the latest message ID
 			if let id = updatedMessageID {
 				ConnectionManager.shared.send(idUpdate: id, to: nil)

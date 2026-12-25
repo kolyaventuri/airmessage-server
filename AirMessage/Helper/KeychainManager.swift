@@ -90,29 +90,6 @@ class KeychainManager {
 		}
 	}
 	
-	/**
-	* Removes the value for the specified account from the app's keychain
-	*/
-	public static func removeValue(for userAccount: String) throws {
-		var query = queryBase
-		query[String(kSecAttrAccount)] = userAccount
-		
-		let status = SecItemDelete(query as CFDictionary)
-		guard status == errSecSuccess || status == errSecItemNotFound else {
-			throw KeychainError.from(status: status)
-		}
-	}
-	
-	/**
-	* Removes all values from the app's keychain
-	*/
-	public static func removeAllValues() throws {
-		let status = SecItemDelete(queryBase as CFDictionary)
-		guard status == errSecSuccess || status == errSecItemNotFound else {
-			throw KeychainError.from(status: status)
-		}
-	}
-	
 	///Gets an NSAlert to notify the user of a Keychain access error
 	public static func getErrorAlert(_ error: Error) -> NSAlert {
 		let alert = NSAlert()
@@ -124,12 +101,15 @@ class KeychainManager {
 }
 
 public enum KeychainError: Error, LocalizedError {
+	case emptyValue
 	case serializationError
 	case deserializationError
 	case unhandledError(message: String)
 	
 	public var errorDescription: String? {
 		switch self {
+			case .emptyValue:
+				return "The password cannot be empty."
 			case .serializationError:
 				return "Data serialization error"
 			case .deserializationError:
