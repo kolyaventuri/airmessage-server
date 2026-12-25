@@ -9,236 +9,68 @@ import Foundation
 
 //https://firebase.google.com/docs/reference/rest/auth
 
-private let apiKey = Bundle.main.infoDictionary!["FIREBASE_API_KEY"] as! String
+struct ConnectConfiguration {
+	static let current = ConnectConfiguration(info: Bundle.main.infoDictionary ?? [:])
+	let apiKey: String
+	let clientID: String
+	let clientSecret: String
 
-///Exchanges an IDP token for a Firebase token
-func exchangeFirebaseIDPToken(_ idToken: String, providerID: String, callbackURL: String, callback: @escaping (_ result: FirebaseIDPExchangeResult?, _ error: Error?) -> Void) {
-	//Send the request
-	let requestObject = FirebaseIDPExchangeRequest(
-		requestUri: callbackURL,
-		postBody: "id_token=\(idToken.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed)!)&providerId=\(providerID.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed)!)",
-		returnSecureToken: true,
-		returnIdpCredential: false
-	)
-	
-	let requestBody: Data
-	do {
-		requestBody = try JSONEncoder().encode(requestObject)
-	} catch {
-		callback(nil, error)
-		return
+	init?(info: [String: Any]) {
+		func setting(_ name: String) -> String? {
+			guard let value = (info[name] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+				  !value.isEmpty else { return nil }
+			return value
+		}
+		guard ConnectConstants.parseEndpoint(setting("CONNECT_ENDPOINT")) != nil,
+			  let apiKey = setting("FIREBASE_API_KEY"),
+			  let clientID = setting("GOOGLE_OAUTH_CLIENT_ID"),
+			  let clientSecret = setting("GOOGLE_OAUTH_CLIENT_SECRET") else { return nil }
+		self.apiKey = apiKey
+		self.clientID = clientID
+		self.clientSecret = clientSecret
 	}
-	
-	let url = URL(string: "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=\(apiKey)")!
-	var request = URLRequest(url: url)
-	request.httpMethod = "POST"
-	request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-	
-	let task = URLSession.sharedCompat.uploadTask(with: request, from: requestBody) { data, response, error in
-		if let error = error {
-			callback(nil, FirebaseRequestError.requestError(cause: error))
-			return
-		}
-		
-		guard let response = response as? HTTPURLResponse else {
-			callback(nil, FirebaseRequestError.serverError(code: nil))
-			return
-		}
-		
-		guard (200...299).contains(response.statusCode) else {
-			if let data = data,
-			   let dataString = String(data: data, encoding: .utf8) {
-				LogManager.log("Firebase authentication request error: \(dataString)", level: .error)
-			}
-			
-			callback(nil, FirebaseRequestError.serverError(code: response.statusCode))
-			return
-		}
-		
-		guard let mimeType = response.mimeType,
-			  mimeType == "application/json",
-			  let data = data else {
-			callback(nil, FirebaseRequestError.responseError)
-			return
-		}
-		
-		guard let result = try? JSONDecoder().decode(FirebaseIDPExchangeResult.self, from: data) else {
-			callback(nil, FirebaseRequestError.deserializationError)
-			return
-		}
-		
-		//Return the result
-		callback(result, nil)
+
+	// Google ID tokens belong in the form-encoded body, never in logs.
+	func signInRequest(idToken: String, callbackURL: String) throws -> URLRequest {
+		var endpoint = URLComponents()
+		endpoint.scheme = "https"
+		endpoint.host = "identitytoolkit.googleapis.com"
+		endpoint.path = "/v1/accounts:signInWithIdp"
+		endpoint.queryItems = [URLQueryItem(name: "key", value: apiKey)]
+
+		var form = URLComponents()
+		form.queryItems = [
+			URLQueryItem(name: "id_token", value: idToken),
+			URLQueryItem(name: "providerId", value: "google.com")
+		]
+		guard let url = endpoint.url, let body = form.percentEncodedQuery else { throw URLError(.badURL) }
+		let payload = FirebaseIDPExchangeRequest(requestUri: callbackURL, postBody: body.replacingOccurrences(of: "+", with: "%2B"))
+		var request = URLRequest(url: url)
+		request.httpMethod = "POST"
+		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		request.httpBody = try JSONEncoder().encode(payload)
+		return request
 	}
-	task.resume()
+
+	func signIn(idToken: String, callbackURL: String) async throws -> FirebaseIDPExchangeResult {
+		let request = try signInRequest(idToken: idToken, callbackURL: callbackURL)
+		let (data, response) = try await URLSession.shared.data(for: request)
+		guard let response = response as? HTTPURLResponse, (200...299).contains(response.statusCode) else {
+			throw URLError(.badServerResponse)
+		}
+		return try JSONDecoder().decode(FirebaseIDPExchangeResult.self, from: data)
+	}
 }
 
-/**
- Exchanges a Firebase refresh token for information about the user
- */
-func exchangeFirebaseRefreshToken(_ refreshToken: String, callback: @escaping (_ result: FirebaseTokenResult?, _ error: Error?) -> Void) {
-	//Send the request
-	guard let requestBody = "grant_type=refresh_token&refresh_token=\(refreshToken)".data(using: .utf8) else {
-		callback(nil, FirebaseRequestError.serializationError)
-		return
-	}
-	
-	let url = URL(string: "https://securetoken.googleapis.com/v1/token?key=\(apiKey)")!
-	var request = URLRequest(url: url)
-	request.httpMethod = "POST"
-	request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-	
-	let task = URLSession.sharedCompat.uploadTask(with: request, from: requestBody) { data, response, error in
-		if let error = error {
-			callback(nil, FirebaseRequestError.requestError(cause: error))
-			return
-		}
-		
-		guard let response = response as? HTTPURLResponse else {
-			callback(nil, FirebaseRequestError.serverError(code: nil))
-			return
-		}
-		
-		guard (200...299).contains(response.statusCode) else {
-			if let data = data,
-			   let dataString = String(data: data, encoding: .utf8) {
-				LogManager.log("Firebase authentication request error: \(dataString)", level: .error)
-			}
-			
-			callback(nil, FirebaseRequestError.serverError(code: response.statusCode))
-			return
-		}
-		
-		guard let mimeType = response.mimeType,
-			  mimeType == "application/json",
-			  let data = data else {
-			callback(nil, FirebaseRequestError.responseError)
-			return
-		}
-		
-		let decoder = JSONDecoder()
-		decoder.keyDecodingStrategy = .convertFromSnakeCase
-		guard let result = try? decoder.decode(FirebaseTokenResult.self, from: data) else {
-			callback(nil, FirebaseRequestError.deserializationError)
-			return
-		}
-		
-		//Return the result
-		callback(result, nil)
-	}
-	task.resume()
-}
-
-func getFirebaseUserData(idToken: String, callback: @escaping (_ result: FirebaseUserDataResult?, _ error: Error?) -> Void) {
-	//Send the request
-	guard let requestBody = "{\"idToken\":\"\(idToken)\"}".data(using: .utf8) else {
-		callback(nil, FirebaseRequestError.serializationError)
-		return
-	}
-	
-	let url = URL(string: "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=\(apiKey)")!
-	var request = URLRequest(url: url)
-	request.httpMethod = "POST"
-	request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-	
-	let task = URLSession.sharedCompat.uploadTask(with: request, from: requestBody) { data, response, error in
-		if let error = error {
-			callback(nil, FirebaseRequestError.requestError(cause: error))
-			return
-		}
-		
-		guard let response = response as? HTTPURLResponse else {
-			callback(nil, FirebaseRequestError.serverError(code: nil))
-			return
-		}
-		
-		guard (200...299).contains(response.statusCode) else {
-			if let data = data,
-			   let dataString = String(data: data, encoding: .utf8) {
-				LogManager.log("Firebase user info request error: \(dataString)", level: .error)
-			}
-			
-			callback(nil, FirebaseRequestError.serverError(code: response.statusCode))
-			return
-		}
-		
-		guard let mimeType = response.mimeType,
-			  mimeType == "application/json",
-			  let data = data else {
-			callback(nil, FirebaseRequestError.responseError)
-			return
-		}
-		
-		let decoder = JSONDecoder()
-		decoder.keyDecodingStrategy = .convertFromSnakeCase
-		guard let result = try? decoder.decode(FirebaseUserDataResult.self, from: data) else {
-			callback(nil, FirebaseRequestError.deserializationError)
-			return
-		}
-		
-		//Return the result
-		callback(result, nil)
-	}
-	task.resume()
-}
-
-struct FirebaseIDPExchangeRequest: Encodable {
+private struct FirebaseIDPExchangeRequest: Encodable {
 	let requestUri: String
 	let postBody: String
-	let returnSecureToken: Bool
-	let returnIdpCredential: Bool
+	let returnSecureToken = true
+	let returnIdpCredential = false
 }
 
 struct FirebaseIDPExchangeResult: Decodable {
 	let idToken: String
-	let refreshToken: String
-	let expiresIn: String
 	let localId: String
 	let email: String
-}
-
-struct FirebaseTokenResult: Decodable {
-	let expiresIn: String
-	let tokenType: String
-	let refreshToken: String
-	let idToken: String
-	let userId: String
-	let projectId: String
-}
-
-struct FirebaseUserDataResult: Decodable {
-	let users: [FirebaseUserDataResultEntry]
-}
-
-struct FirebaseUserDataResultEntry: Decodable {
-	let localId: String
-	let email: String
-	let displayName: String
-}
-
-enum FirebaseRequestError: Error {
-	case serializationError
-	case deserializationError
-	case serverError(code: Int?)
-	case requestError(cause: Error)
-	case responseError
-	
-	public var errorDescription: String? {
-		switch self {
-			case .serializationError:
-				return "Data serialization error"
-			case .deserializationError:
-				return "Data deserialization error"
-			case .serverError(let code):
-				if let code = code {
-					return "Server error: response code \(code)"
-				} else {
-					return "Server error"
-				}
-			case .requestError(let error):
-				return "Request error: \(error.localizedDescription)"
-			case .responseError:
-				return "Error reading response"
-		}
-	}
 }

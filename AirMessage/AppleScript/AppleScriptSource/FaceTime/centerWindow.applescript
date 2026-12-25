@@ -7,8 +7,10 @@ on main(moveX, moveY)
 	--Wait for FaceTime to initialize
 	tell application "System Events"
 		tell process "FaceTime"
+			set windowDeadline to (current date) + 10
 			set windowReady to false
 			repeat while not windowReady
+				if (current date) > windowDeadline then error "FaceTime window timed out"
 				if exists window 1 then
 					repeat with buttonEl in buttons of window 1
 						if (exists attribute "AXIdentifier" of buttonEl) and¬

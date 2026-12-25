@@ -14,8 +14,13 @@ struct AppleScriptError: Error, LocalizedError, CustomNSError {
 	let errorDict: [String: Any]
 	let fileURL: URL?
 	init(error: NSDictionary, fileURL: URL? = nil) {
-		errorDict = error as! [String: Any]
+		errorDict = error as? [String: Any] ?? [:]
 		self.fileURL = fileURL
+	}
+
+	init(message: String) {
+		errorDict = [NSAppleScript.errorMessage: message]
+		fileURL = nil
 	}
 	
 	var code: Int {
@@ -42,18 +47,6 @@ struct AppleScriptError: Error, LocalizedError, CustomNSError {
 	var errorUserInfo: [String: Any] { errorDict }
 }
 
-///An error that represents a failure to load an AppleScript file
-struct AppleScriptInitializationError: Error, LocalizedError {
-	let fileURL: URL
-	init(fileURL: URL) {
-		self.fileURL = fileURL
-	}
-	
-	public var errorDescription: String? {
-		"Failed to load AppleScript file \(fileURL)"
-	}
-}
-
 /**
  An error that represents when functionality isn't available on a newer version of macOS
  */
@@ -64,6 +57,6 @@ struct ForwardsSupportError: Error, LocalizedError {
 	}
 	
 	public var errorDescription: String? {
-		"Not supported beyond macOS \(noSupportVer) (running \(ProcessInfo.processInfo.operatingSystemVersionString))"
+		"On macOS \(noSupportVer) or later, create the conversation in Messages first, then send to the existing chat."
 	}
 }

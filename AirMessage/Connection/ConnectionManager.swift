@@ -12,7 +12,12 @@ class ConnectionManager {
 	private var dataProxy: DataProxy?
 	private var keepaliveTimer: DispatchSourceTimer?
 	private let fileDownloadRequestMapLock = ReadWriteLock()
-	private var fileDownloadRequestMap: [Int16: FileDownloadRequest] = [:]
+	private struct UploadKey: Hashable {
+		let client: UUID
+		let requestID: Int16
+		let type: NHT
+	}
+	private var fileDownloadRequestMap: [UploadKey: FileDownloadRequest] = [:]
 	
 	/// Gets an array of connections in a thread-safe manner
 	var connections: [ClientConnection]? {
@@ -58,6 +63,12 @@ class ConnectionManager {
 			return
 		}
 		
+		// A missing Keychain entry must never start a passwordless direct server.
+		guard !(proxy is DataProxyTCP) || useAuthentication else {
+			NotificationNames.postUpdateUIState(.errorKeychain)
+			return
+		}
+
 		//Emit an update
 		NotificationNames.postUpdateUIState(ServerState.starting)
 		
@@ -200,7 +211,7 @@ class ConnectionManager {
 			
 			responsePacker.pack(string: update.versionName)
 			responsePacker.pack(string: update.notes)
-			responsePacker.pack(bool: update.downloadType == .remote) //Whether this update is remotely installable
+			responsePacker.pack(bool: false) // Updates require a manual download on the Mac
 		} else {
 			responsePacker.pack(bool: false)
 		}
@@ -718,6 +729,11 @@ class ConnectionManager {
 		let chunkSize = try messagePacker.unpackInt() //How many bytes to upload per packet
 		let attachmentGUID = try messagePacker.unpackString() //The GUID of the attachment file to download
 		
+		guard chunkSize > 0, Int(chunkSize) < CommConst.maxPacketAllocation else {
+			sendFailedRequest(withCode: .io)
+			return
+		}
+
 		//Send an acknowledgement
 		do {
 			guard let dataProxy = dataProxy else { return }
@@ -1020,126 +1036,90 @@ class ConnectionManager {
 		}
 	}
 	
-	private enum DownloadRequestCreateError: Error {
-		case alreadyExists
-		case createError(Error)
-	}
-	
-	private func handleMessageFileDownloadCommon(client: C, requestID: Int16, packetIndex: Int32, fileName: String?, fileData: inout Data, isLast: Bool, customData: Any, onComplete: (FileDownloadRequest) throws -> Void) throws {
-		let downloadRequest: FileDownloadRequest
-		if packetIndex == 0 {
-			do {
-				downloadRequest = try fileDownloadRequestMapLock.withWriteLock { () throws -> FileDownloadRequest in
-					//Make sure we don't have a matching request
-					guard fileDownloadRequestMap[requestID] == nil else {
-						throw DownloadRequestCreateError.alreadyExists
-					}
-					
-					//Create a new request
-					let downloadRequest: FileDownloadRequest
-					do {
-						downloadRequest = try FileDownloadRequest(fileName: fileName!, requestID: requestID, customData: customData)
-					} catch {
-						throw DownloadRequestCreateError.createError(error)
-					}
-					
-					//Set the request
-					fileDownloadRequestMap[requestID] = downloadRequest
-					
-					return downloadRequest
-				}
-				
-				//Add the data
-				do {
-					try downloadRequest.append(&fileData)
-				} catch {
-					LogManager.log("Failed to write download request initial file data: \(error)", level: .notice)
-					send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: NSTSendResult.internalError.rawValue, details: "Failed to write initial file data: \(error.localizedDescription)", to: client)
-					return
-				}
-				
-				//Set the timer callback
-				downloadRequest.timeoutCallback = { [weak self, weak client] in
-					//Clean up leftover files
-					try? downloadRequest.cleanUp()
-					
-					//Clean up task reference
-					guard let self = self else { return }
-					self.fileDownloadRequestMapLock.withWriteLock {
-						self.fileDownloadRequestMap[requestID] = nil
-					}
-					
-					//Send a message to the client
-					guard let client = client, client.isConnected.value else { return }
-					self.send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: NSTSendResult.requestTimeout.rawValue, details: nil, to: client)
-				}
-			} catch DownloadRequestCreateError.alreadyExists {
-				send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: NSTSendResult.badRequest.rawValue, details: "Request ID \(requestID) already exists", to: client)
+	// Request IDs are local to a connection. Only park an upload in the map
+	// while waiting for its next packet, so a timeout can't race a file write.
+	private func handleMessageFileDownloadCommon(client: C, requestID: Int16, type: NHT, packetIndex: Int32, fileName: String?, fileData: inout Data, isLast: Bool, destination: FileDownloadRequest.Destination?) {
+		let key = UploadKey(client: client.sessionID, requestID: requestID, type: type)
+		func fail(_ result: NSTSendResult, _ reason: String) {
+			send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: result.rawValue, details: reason, to: client)
+		}
+
+		let request: FileDownloadRequest
+		if packetIndex == 0, let fileName, let destination {
+			guard fileDownloadRequestMapLock.withReadLock({ fileDownloadRequestMap[key] == nil }) else {
+				fail(.badRequest, "Duplicate upload request")
 				return
-			} catch DownloadRequestCreateError.createError(let createError) {
-				LogManager.log("Failed to create file download request: \(createError)", level: .error)
-				send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: NSTSendResult.internalError.rawValue, details: "Failed to create file download request: \(createError.localizedDescription)", to: client)
-				fileDownloadRequestMapLock.withWriteLock { fileDownloadRequestMap[requestID] = nil }
+			}
+			do {
+				request = try FileDownloadRequest(fileName: fileName, requestID: requestID, destination: destination)
+			} catch CocoaError.fileWriteInvalidFileName {
+				fail(.badRequest, "Invalid attachment name")
+				return
+			} catch {
+				fail(.internalError, "Failed to create attachment")
 				return
 			}
 		} else {
-			//Find the request
-			guard let downloadRequestFromMap = fileDownloadRequestMapLock.withReadLock({ fileDownloadRequestMap[requestID] }) else {
+			guard let pending = fileDownloadRequestMapLock.withWriteLock({ fileDownloadRequestMap.removeValue(forKey: key) }) else {
+				fail(.badRequest, "Unknown upload request")
 				return
 			}
-			downloadRequest = downloadRequestFromMap
-			
-			//Stop the timeout timer
-			downloadRequest.stopTimeoutTimer()
-			
-			//Make sure we can still accept new data
-			guard !downloadRequest.isDataComplete else {
-				LogManager.log("Received additional data for file download request \(requestID)-\(packetIndex), even though data is already complete", level: .notice)
-				send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: NSTSendResult.badRequest.rawValue, details: "Data is already complete", to: client)
-				fileDownloadRequestMapLock.withWriteLock { fileDownloadRequestMap[requestID] = nil }
-				return
-			}
-			
-			//Make sure we're on the right packet index
-			guard downloadRequest.packetsWritten == packetIndex else {
-				LogManager.log("Received invalid packet order for file download request \(requestID)-\(packetIndex); expected \(downloadRequest.packetsWritten)", level: .notice)
-				send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: NSTSendResult.badRequest.rawValue, details: "Received invalid packet order for file download request \(requestID)-\(packetIndex); expected \(downloadRequest.packetsWritten)", to: client)
-				fileDownloadRequestMapLock.withWriteLock { fileDownloadRequestMap[requestID] = nil }
-				return
-			}
-			
-			//Add the data
-			do {
-				try downloadRequest.append(&fileData)
-			} catch {
-				LogManager.log("Failed to write download request file data for request \(requestID)-\(packetIndex): \(error)", level: .notice)
-				send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: NSTSendResult.internalError.rawValue, details: "Failed to write file data for packet index \(packetIndex): \(error.localizedDescription)", to: client)
-				fileDownloadRequestMapLock.withWriteLock { fileDownloadRequestMap[requestID] = nil }
-				return
-			}
+			request = pending
+			request.stopTimeoutTimer()
 		}
-		
-		//Check if there are still more packets to come
+
+		guard !request.isDataComplete, request.packetsWritten == packetIndex else {
+			try? request.cleanUp()
+			fail(.badRequest, "Invalid attachment packet order")
+			return
+		}
+		do {
+			try request.append(&fileData)
+		} catch {
+			try? request.cleanUp()
+			fail(.internalError, "Failed to write attachment")
+			return
+		}
+
 		if !isLast {
-			//Start the timeout timer
-			downloadRequest.startTimeoutTimer()
+			request.timeoutCallback = { [weak self, weak client, weak request] in
+				guard let self, let request else { return }
+				let expired = self.fileDownloadRequestMapLock.withWriteLock {
+					guard self.fileDownloadRequestMap[key] === request else { return false }
+					self.fileDownloadRequestMap[key] = nil
+					return true
+				}
+				guard expired else { return }
+				try? request.cleanUp()
+				guard let client, client.isConnected.value else { return }
+				self.send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: NSTSendResult.requestTimeout.rawValue, details: nil, to: client)
+			}
+			fileDownloadRequestMapLock.withWriteLock { fileDownloadRequestMap[key] = request }
+			request.startTimeoutTimer()
 			return
 		}
-		
-		//Remove the entry from the array
-		fileDownloadRequestMapLock.withWriteLock { fileDownloadRequestMap[requestID] = nil }
-		
-		//Make sure we have complete data
-		guard downloadRequest.isDataComplete else {
-			LogManager.log("Data for file download request \(requestID)-\(packetIndex) is not complete, but client declared as such", level: .notice)
-			send(basicResponseOfCode: .sendResult, requestID: requestID, resultCode: NSTSendResult.badRequest.rawValue, details: "Data is not complete, but client stopped sending data", to: client)
+
+		guard request.isDataComplete else {
+			try? request.cleanUp()
+			fail(.badRequest, "Incomplete attachment")
 			return
 		}
-		
-		//Handle the data
-		try onComplete(downloadRequest)
+
+		handleMessageSendCommon(requestID: requestID, client: client) {
+			// Messages may copy the file asynchronously after the Apple event returns.
+			defer {
+				try? request.fileHandle.close()
+				DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 300) { try? request.cleanUp() }
+			}
+			switch request.destination {
+				case .existing(let guid):
+					try MessageManager.send(file: request.fileURL, toExistingChat: guid)
+				case .new(let members, let service):
+					try MessageManager.send(file: request.fileURL, toNewChat: members, onService: service)
+			}
+		}
 	}
-	
+
 	private func handleMessageSendFileExisting(packer messagePacker: inout AirPacker, from client: C) throws {
 		//Read the request
 		let requestID = try messagePacker.unpackShort() //The request ID to keep track of requests
@@ -1150,11 +1130,8 @@ class ConnectionManager {
 		let fileName = packetIndex == 0 ? try messagePacker.unpackString() : nil //The name of the file to download and send
 		let chatGUID = packetIndex == 0 ? try messagePacker.unpackString() : nil //The GUID of the chat to send the message to
 		
-		try handleMessageFileDownloadCommon(client: client, requestID: requestID, packetIndex: packetIndex, fileName: fileName, fileData: &fileData, isLast: isLast, customData: chatGUID as Any) { downloadRequest in
-			handleMessageSendCommon(requestID: requestID, client: client) {
-				try MessageManager.send(file: downloadRequest.fileURL, toExistingChat: downloadRequest.customData as! String)
-			}
-		}
+		handleMessageFileDownloadCommon(client: client, requestID: requestID, type: .sendFileExisting, packetIndex: packetIndex,
+										fileName: fileName, fileData: &fileData, isLast: isLast, destination: chatGUID.map(FileDownloadRequest.Destination.existing))
 	}
 	
 	private func handleMessageSendFileNew(packer messagePacker: inout AirPacker, from client: C) throws {
@@ -1165,15 +1142,10 @@ class ConnectionManager {
 		var fileData = try messagePacker.unpackPayload() //The compressed file data to append
 		
 		let fileName = packetIndex == 0 ? try messagePacker.unpackString() : nil //The name of the file to download and send
-		let members = packetIndex == 0 ? try messagePacker.unpackStringArray() : nil //The members of the chat to send the message to
-		let service = packetIndex == 0 ? try messagePacker.unpackString() : nil //The service of the conversation
-		
-		try handleMessageFileDownloadCommon(client: client, requestID: requestID, packetIndex: packetIndex, fileName: fileName, fileData: &fileData, isLast: isLast, customData: (members, service)) { downloadRequest in
-			handleMessageSendCommon(requestID: requestID, client: client) {
-				let (members, service) = downloadRequest.customData as! ([String], String)
-				try MessageManager.send(file: downloadRequest.fileURL, toNewChat: members, onService: service)
-			}
-		}
+		let destination: FileDownloadRequest.Destination? = packetIndex == 0
+			? .new(try messagePacker.unpackStringArray(), try messagePacker.unpackString()) : nil
+		handleMessageFileDownloadCommon(client: client, requestID: requestID, type: .sendFileNew, packetIndex: packetIndex,
+										fileName: fileName, fileData: &fileData, isLast: isLast, destination: destination)
 	}
 	
 	//MARK: Handle message software update
@@ -1188,70 +1160,14 @@ class ConnectionManager {
 	}
 	
 	private func handleMessageInstallSoftwareUpdate(packer messagePacker: inout AirPacker, from client: C) throws {
-		//Get the update ID
-		let updateID = try messagePacker.unpackInt()
-		
-		func sendResult(_ result: Bool) {
-			guard let dataProxy = dataProxy else { return }
-			
-			var responsePacker = AirPacker()
-			responsePacker.pack(int: NHT.softwareUpdateInstall.rawValue)
-			responsePacker.pack(bool: result)
-			
-			dataProxy.send(message: responsePacker.data, to: client, encrypt: true, onSent: nil)
-		}
-		
-		//Get the current pending update
-		let pendingUpdate = DispatchQueue.main.sync {
-			UpdateHelper.pendingUpdate
-		}
-		
-		//Make sure we have a pending update
-		guard let pendingUpdate = pendingUpdate else {
-			LogManager.log("Ignoring update request \(updateID): no pending update", level: .notice)
-			
-			sendResult(false)
-			return
-		}
-		
-		//Make sure the current update matches the update ID
-		guard pendingUpdate.id == updateID else {
-			LogManager.log("Ignoring update request \(updateID): update ID doesn't match pending update \(pendingUpdate.id)", level: .notice)
-			
-			sendResult(false)
-			return
-		}
-		
-		//Make sure the current update is remotely installable
-		guard pendingUpdate.downloadType == .remote else {
-			LogManager.log("Ignoring update request \(updateID): update isn't remotely installable", level: .notice)
-			
-			sendResult(false)
-			return
-		}
-		
-		//Install the update
-		let installResult = UpdateHelper.install(update: pendingUpdate,
-							 onProgress: nil,
-							 onSuccess: nil,
-							 onError: { [weak self] code, message in
-			guard let self = self else { return }
-			
-			//Notify the client of an update error
-			guard let dataProxy = self.dataProxy else { return }
-			
-			var responsePacker = AirPacker()
-			responsePacker.pack(int: NHT.softwareUpdateError.rawValue)
-			responsePacker.pack(int: Int32(code.rawValue))
-			responsePacker.pack(string: message)
-			
-			dataProxy.send(message: responsePacker.data, to: client, encrypt: true, onSent: nil)
-		})
-		
-		//Send the initial update result
-		sendResult(installResult)
+		_ = try messagePacker.unpackInt() // Update ID
+		guard let dataProxy else { return }
+		var response = AirPacker()
+		response.pack(int: NHT.softwareUpdateInstall.rawValue)
+		response.pack(bool: false)
+		dataProxy.send(message: response.data, to: client, encrypt: true, onSent: nil)
 	}
-	
+
 	//MARK: Handle message FaceTime
 	
 	private func handleMessageFaceTimeCreateLink(packer messagePacker: inout AirPacker, from client: C) throws {
@@ -1284,7 +1200,7 @@ class ConnectionManager {
 		//Get the addresses
 		let addresses = try messagePacker.unpackStringArray()
 		
-		LogManager.log("Initiating an outgoing FaceTime call with \(addresses.joined(separator: ", "))", level: .info)
+		LogManager.log("Initiating an outgoing FaceTime call with \(addresses.count) recipients", level: .info)
 		
 		func sendResult(dataProxy: DataProxy, result: NSTInitiateFaceTimeCall, errorDesc: String?) {
 			var responsePacker = AirPacker()
@@ -1355,6 +1271,7 @@ class ConnectionManager {
 				dataProxy.send(message: responsePacker.data, to: client, encrypt: true, onSent: nil)
 			}
 			
+			guard case .accepted = result else { return }
 			//Wait for the user to ask to join the call
 			FaceTimeHelper.waitAcceptEntry { error in
 				if let error = error {
@@ -1480,6 +1397,7 @@ class ConnectionManager {
 	}
 	
 	private func handleMessageFaceTimeDisconnect(packer messagePacker: inout AirPacker, from client: C) throws {
+		FaceTimeHelper.cancelCallTimers()
 		//Drop off the call
 		do {
 			try AppleScriptBridge.shared.leaveFaceTimeCall()
@@ -1538,11 +1456,18 @@ class ConnectionManager {
 			case .softwareUpdateListing: try handleMessageGetSoftwareUpdate(packer: &packer, from: client)
 			case .softwareUpdateInstall: try handleMessageInstallSoftwareUpdate(packer: &packer, from: client)
 				
-			case .faceTimeCreateLink: try handleMessageFaceTimeCreateLink(packer: &packer, from: client)
-			case .faceTimeOutgoingInitiate: try handleMessageFaceTimeOutgoingInitiate(packer: &packer, from: client)
-			case .faceTimeIncomingHandle: try handleMessageFaceTimeIncomingHandle(packer: &packer, from: client)
-			case .faceTimeDisconnect: try handleMessageFaceTimeDisconnect(packer: &packer, from: client)
-			
+			case .faceTimeCreateLink, .faceTimeOutgoingInitiate, .faceTimeIncomingHandle, .faceTimeDisconnect:
+				return try runOnMain {
+					guard FaceTimeHelper.isRunning, client.isConnected.value else { return false }
+					switch type {
+						case .faceTimeCreateLink: try handleMessageFaceTimeCreateLink(packer: &packer, from: client)
+						case .faceTimeOutgoingInitiate: try handleMessageFaceTimeOutgoingInitiate(packer: &packer, from: client)
+						case .faceTimeIncomingHandle: try handleMessageFaceTimeIncomingHandle(packer: &packer, from: client)
+						case .faceTimeDisconnect: try handleMessageFaceTimeDisconnect(packer: &packer, from: client)
+						default: return false
+					}
+					return true
+				}
 			default: return false
 		}
 		
@@ -1595,10 +1520,8 @@ extension ConnectionManager: DataProxyDelegate {
 		crumb.level = .info
 		crumb.category = "network"
 		crumb.message = "Client connected"
-		crumb.data = [
-			"Client ID": client.id
-		]
-		SentrySDK.addBreadcrumb(crumb: crumb)
+		crumb.setData(value: client.id, key: "Client ID")
+		SentrySDK.addBreadcrumb(crumb)
 		
 		//Send an update
 		NotificationNames.postUpdateConnectionCount(totalCount)
@@ -1644,10 +1567,8 @@ extension ConnectionManager: DataProxyDelegate {
 		crumb.level = .info
 		crumb.category = "network"
 		crumb.message = "Client disconnected"
-		crumb.data = [
-			"Client ID": client.id
-		]
-		SentrySDK.addBreadcrumb(crumb: crumb)
+		crumb.setData(value: client.id, key: "Client ID")
+		SentrySDK.addBreadcrumb(crumb)
 		
 		//Send an update
 		NotificationNames.postUpdateConnectionCount(totalCount)
@@ -1683,12 +1604,10 @@ extension ConnectionManager: DataProxyDelegate {
 			crumb.level = .info
 			crumb.category = "network"
 			crumb.message = "Received new message"
-			crumb.data = [
-				"Client ID": client.id,
-				"Message type": messageTypeRaw,
-				"Message length": messageLength
-			]
-			SentrySDK.addBreadcrumb(crumb: crumb)
+			crumb.setData(value: client.id, key: "Client ID")
+			crumb.setData(value: messageTypeRaw, key: "Message type")
+			crumb.setData(value: messageLength, key: "Message length")
+			SentrySDK.addBreadcrumb(crumb)
 		}
 		
 		//Process the message

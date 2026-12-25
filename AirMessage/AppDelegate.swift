@@ -9,6 +9,11 @@ import Foundation
 import AppKit
 import Sentry
 
+// XCTest loads this app as its host. Never start services or request access in tests.
+let isTestHost = ProcessInfo.processInfo.environment["AIR_MESSAGE_TESTING"] == "1"
+	|| ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+	|| NSClassFromString("XCTestCase") != nil
+
 @main
 class AppDelegate: NSObject, NSApplicationDelegate {
 	//Status bar
@@ -23,27 +28,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 	public var isSetupMode = false
 	
 	func applicationDidFinishLaunching(_ notification: Notification) {
+		CustomQueue.register()
+		guard !isTestHost else { return }
 		LogManager.log("Starting AirMessage Server version \(Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String)", level: .info)
 		
-		//Initialize Sentry
-		SentrySDK.start { options in
-			#if DEBUG
-				options.enabled = false
-			#else
-				options.enabled = true
-			#endif
-			options.enableSwizzling = false
-			
-			//Sentry uses a Let's Encrypt certificate, so we distribute their root certificate
-			//ourselves so that older Macs still trust it
-			options.urlSessionDelegate = URLSessionCompat.delegate
-			
-			options.dsn = Bundle.main.infoDictionary!["SENTRY_DSN"] as? String
+		#if !DEBUG
+		if let dsn = Bundle.main.object(forInfoDictionaryKey: "SENTRY_DSN") as? String, !dsn.isEmpty {
+			SentrySDK.start { options in
+				options.dsn = dsn
+				options.enableSwizzling = false
+			}
 		}
-		
-		//Initialize custom queues
-		CustomQueue.register()
-		
+		#endif
+
 		//Initialize preferences
 		PreferencesManager.shared.registerPreferences()
 		
@@ -60,7 +57,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 		menuItemSecondary = statusBarMenu.addItem(withTitle: "", action: nil, keyEquivalent: "")
 		statusBarMenu.addItem(NSMenuItem.separator())
 		menuItemPreferences = statusBarMenu.addItem(withTitle: NSLocalizedString("action.preferences", comment: ""), action: #selector(onOpenPreferences), keyEquivalent: "")
-		statusBarMenu.addItem(withTitle: NSLocalizedString("action.check_for_updates", comment: ""), action: #selector(onCheckForUpdates), keyEquivalent: "")
+		if UpdateHelper.isConfigured {
+			statusBarMenu.addItem(withTitle: NSLocalizedString("action.check_for_updates", comment: ""), action: #selector(onCheckForUpdates), keyEquivalent: "")
+		}
 		statusBarMenu.addItem(NSMenuItem.separator())
 		statusBarMenu.addItem(withTitle: NSLocalizedString("action.about_airmessage", comment: ""), action: #selector(onAboutApp), keyEquivalent: "")
 		statusBarMenu.addItem(withTitle: NSLocalizedString("action.quit_airmessage", comment: ""), action: #selector(onQuitApp), keyEquivalent: "")
@@ -96,6 +95,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 	
 	func applicationWillTerminate(_ notification: Notification) {
+		guard !isTestHost else { return }
 		//Remove notification center observers
 		NotificationCenter.default.removeObserver(self)
 		
@@ -105,7 +105,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 		//Disconnect
 		ConnectionManager.shared.stop()
 		DatabaseManager.shared.stop()
-		FaceTimeHelper.stopIncomingCallTimer()
+		FaceTimeHelper.stop()
 	}
 	
 	@objc private func onUpdateServerState(notification: NSNotification) {
@@ -125,6 +125,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 	
 	private func updateMenu() {
 		menuItemPrimary.title = currentServerState.description
+		menuItemSecondary.isHidden = false
 		
 		if currentServerState.isError {
 			switch currentServerState.recoveryType {

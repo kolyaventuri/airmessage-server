@@ -40,6 +40,8 @@
 	<string>Main</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>UPDATE_BASE_URL</key>
+	<string>$(UPDATE_BASE_URL)</string>
 	<key>SENTRY_DSN</key>
 	<string>$(SENTRY_DSN)</string>
 </dict>

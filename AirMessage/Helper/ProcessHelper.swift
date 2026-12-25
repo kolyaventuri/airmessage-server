@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Sentry
 
 ///Starts a process, waits for it to finish, and logs any errors the process encountered while running
 func runProcessCatchError(_ process: Process) throws {
@@ -15,29 +14,13 @@ func runProcessCatchError(_ process: Process) throws {
 	process.standardOutput = nil
 	process.standardError = errorPipe
 	
-	//Start the process
-	if #available(macOS 10.13, *) {
-		try process.run()
-	} else {
-		process.launch()
-	}
-	
-	//Wait for the process to exit
+	try process.run()
+	// Drain the pipe before waiting so a verbose failure cannot fill it and block exit.
+	let data = try? errorPipe.fileHandleForReading.readToEnd()
 	process.waitUntilExit()
-	
-	//Check the output code
 	guard process.terminationStatus == 0 else {
-		let errorFileHandle = errorPipe.fileHandleForReading
-		
-		let errorMessage: String?
-		if let data = try? errorFileHandle.readToEndCompat(), !data.isEmpty {
-			errorMessage = String(data: data, encoding: .utf8)
-		} else {
-			errorMessage = nil
-		}
-		
-		//Throw a process error
-		throw ProcessError(exitCode: process.terminationStatus, message: errorMessage)
+		let message = data.flatMap { String(data: $0, encoding: .utf8) }
+		throw ProcessError(exitCode: process.terminationStatus, message: message)
 	}
 }
 

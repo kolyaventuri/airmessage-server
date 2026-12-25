@@ -352,7 +352,7 @@
                         <rect key="frame" x="0.0" y="0.0" width="630" height="142"/>
                         <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                         <subviews>
-                            <visualEffectView blendingMode="behindWindow" material="appearanceBased" state="followsWindowActiveState" translatesAutoresizingMaskIntoConstraints="NO" id="VOw-pD-d3q">
+                            <visualEffectView blendingMode="behindWindow" material="windowBackground" state="followsWindowActiveState" translatesAutoresizingMaskIntoConstraints="NO" id="VOw-pD-d3q">
                                 <rect key="frame" x="0.0" y="0.0" width="630" height="142"/>
                             </visualEffectView>
                             <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="ct5-5b-MS8">
@@ -426,6 +426,11 @@ DQ
                             <constraint firstAttribute="trailing" secondItem="ndj-pf-12z" secondAttribute="trailing" constant="20" symbolic="YES" id="ymx-N3-JnB"/>
                         </constraints>
                     </view>
+                    <connections>
+                        <outlet property="connectButton" destination="ndj-pf-12z" id="ZT0-IU-4Yc"/>
+                        <outlet property="manualButton" destination="U3d-e9-3Nj" id="wG3-Po-zs0"/>
+                        <outlet property="introLabel" destination="cwP-HO-5MA" id="nFC-NH-3ri"/>
+                    </connections>
                 </viewController>
                 <customObject id="8y1-mM-H0H" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
             </objects>
@@ -1010,6 +1015,7 @@ DQ
                         <outlet property="checkboxBetaUpdate" destination="7if-Yx-qbX" id="ABN-ED-Lze"/>
                         <outlet property="checkboxFaceTime" destination="jdc-vN-R7q" id="Bdz-Jl-giU"/>
                         <outlet property="groupFaceTime" destination="bBU-17-EMb" id="tYe-K6-CYb"/>
+                        <outlet property="groupUpdates" destination="f0i-QC-VD5" id="yto-rU-Bc6"/>
                         <outlet property="groupPort" destination="BoU-vA-LNw" id="tag-vL-ABk"/>
                         <outlet property="inputPort" destination="8eS-Rq-H6a" id="8Ic-jr-MJz"/>
                         <outlet property="labelSignOut" destination="jxh-hs-p0X" id="Ty6-Gy-jbN"/>
@@ -1804,41 +1810,6 @@ DQ
                 <customObject id="Wb5-vP-V9z" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
             </objects>
             <point key="canvasLocation" x="-814" y="1834"/>
-        </scene>
-        <!--Software Installer-->
-        <scene sceneID="Slx-U3-RqD">
-            <objects>
-                <viewController title="Software Installer" storyboardIdentifier="SoftwareUpdateProgress" id="VES-Qk-O5O" customClass="SoftwareUpdateProgressViewController" customModule="AirMessage" customModuleProvider="target" sceneMemberID="viewController">
-                    <view key="view" id="HbS-gH-4iM">
-                        <rect key="frame" x="0.0" y="0.0" width="450" height="64"/>
-                        <autoresizingMask key="autoresizingMask"/>
-                        <subviews>
-                            <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="r03-ln-Lzg">
-                                <rect key="frame" x="18" y="34" width="414" height="16"/>
-                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                                <textFieldCell key="cell" lineBreakMode="clipping" title="Installing update…" id="IJf-wZ-OBH">
-                                    <font key="font" usesAppearanceFont="YES"/>
-                                    <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
-                                    <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
-                                </textFieldCell>
-                                <userDefinedRuntimeAttributes>
-                                    <userDefinedRuntimeAttribute type="string" keyPath="localizedText" value="progress.install_update"/>
-                                </userDefinedRuntimeAttributes>
-                            </textField>
-                            <progressIndicator fixedFrame="YES" maxValue="100" style="bar" translatesAutoresizingMaskIntoConstraints="NO" id="RzU-PH-L0b">
-                                <rect key="frame" x="20" y="13" width="410" height="20"/>
-                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                            </progressIndicator>
-                        </subviews>
-                    </view>
-                    <connections>
-                        <outlet property="label" destination="r03-ln-Lzg" id="MSi-bo-6xF"/>
-                        <outlet property="progressIndicator" destination="RzU-PH-L0b" id="hgq-7r-FrH"/>
-                    </connections>
-                </viewController>
-                <customObject id="h3D-HD-aVz" userLabel="First Responder" customClass="NSResponder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="-922" y="2139"/>
         </scene>
         <!--Accessibility Access View Controller-->
         <scene sceneID="5ep-ML-nt2">

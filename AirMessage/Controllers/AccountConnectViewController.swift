@@ -6,11 +6,10 @@
 //
 
 import AppKit
-import AuthenticationServices
 import AppAuth
 
 private let oidServiceConfiguration = OIDServiceConfiguration(
-	authorizationEndpoint: URL(string: "https://accounts.google.com/o/oauth2/auth")!,
+	authorizationEndpoint: URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!,
 	  tokenEndpoint: URL(string: "https://oauth2.googleapis.com/token")!
   )
 
@@ -21,6 +20,7 @@ class AccountConnectViewController: NSViewController {
 	
 	let redirectHandler = OIDRedirectHTTPHandler(successURL: nil)
 	
+	private var signInTask: Task<Void, Never>?
 	private var isConnecting = false
 	private var currentDataProxy: DataProxyConnect!
 	private var currentUserID: String!
@@ -29,6 +29,7 @@ class AccountConnectViewController: NSViewController {
 	public var onAccountConfirm: ((_ userID: String, _ emailAddress: String) -> Void)?
 	
 	override func viewDidLoad() {
+		super.viewDidLoad()
 		//Prevent resizing
 		preferredContentSize = view.frame.size
 	}
@@ -36,18 +37,24 @@ class AccountConnectViewController: NSViewController {
 	override func viewDidAppear() {
 		super.viewDidAppear()
 		
+		guard let config = ConnectConfiguration.current else {
+			showError(message: NSLocalizedString("message.register.error.sign_in", comment: ""), showReconnect: false)
+			return
+		}
+
 		//Start the HTTP server
 		var httpListenerError: NSError?
 		let redirectURL = redirectHandler.startHTTPListener(&httpListenerError)
 		if let httpListenerError = httpListenerError {
-			try! { throw httpListenerError }()
+			showError(message: httpListenerError.localizedDescription, showReconnect: false)
+			return
 		}
 		
 		//Start the authorization flow
 		let request = OIDAuthorizationRequest(
 			configuration: oidServiceConfiguration,
-			clientId: (Bundle.main.infoDictionary!["GOOGLE_OAUTH_CLIENT_ID"] as! String),
-			clientSecret: (Bundle.main.infoDictionary!["GOOGLE_OAUTH_CLIENT_SECRET"] as! String),
+			clientId: config.clientID,
+			clientSecret: config.clientSecret,
 			scopes: [
 				"openid",
 				"https://www.googleapis.com/auth/userinfo.email",
@@ -69,21 +76,23 @@ class AccountConnectViewController: NSViewController {
 						if error.code == OIDErrorCode.userCanceledAuthorizationFlow.rawValue {
 							//If the user cancelled, dismiss the view controller
 							self.dismiss(self)
+							return
 						} else if error.code == OIDErrorCode.programCanceledAuthorizationFlow.rawValue {
 							//If we cancelled (for example, the user closed the window), do nothing
 							return
 						}
-					} else {
-						//Present the error to the user
-						self.showError(message: error.localizedDescription, showReconnect: false)
 					}
-					
+					self.showError(message: error.localizedDescription, showReconnect: false)
+
 					return
 				}
 				
 				//Start a connection with the ID token
-				let idToken = result!.lastTokenResponse!.idToken!
-				self.startConnection(idToken: idToken, callbackURL: redirectURL.absoluteString)
+				guard let idToken = result?.lastTokenResponse?.idToken else {
+					self.showError(message: NSLocalizedString("message.register.error.sign_in", comment: ""), showReconnect: false)
+					return
+				}
+				self.startConnection(config: config, idToken: idToken, callbackURL: redirectURL.absoluteString)
 			}
 		}
 		
@@ -96,7 +105,9 @@ class AccountConnectViewController: NSViewController {
 	}
 	
 	override func viewDidDisappear() {
-		//Stop the server
+		super.viewDidDisappear()
+		signInTask?.cancel()
+		signInTask = nil
 		redirectHandler.cancelHTTPListener()
 		
 		//Remove update listeners
@@ -111,40 +122,27 @@ class AccountConnectViewController: NSViewController {
 		loadingLabel.isHidden = !loading
 	}
 	
-	private func startConnection(idToken: String, callbackURL: String) {
-		//Set the loading state
+	private func startConnection(config: ConnectConfiguration, idToken: String, callbackURL: String) {
 		setLoading(true)
-		
-		//Exchange the refresh token
-		exchangeFirebaseIDPToken(idToken, providerID: "google.com", callbackURL: callbackURL) { [weak self] result, error in
-			DispatchQueue.main.async { [weak self] in
-				guard let self = self else { return }
-				
-				//Check for errors
-				if let error = error {
-					LogManager.log("Failed to exchange IDP token: \(error)", level: .info)
-					self.showError(message: NSLocalizedString("message.register.error.sign_in", comment: ""), showReconnect: false)
-					return
-				}
-				
-				//If the error is nil, the result can't be nil
-				let result = result!
-				let userID = result.localId
-				let idToken = result.idToken
-				
-				//Set the data proxy and connect
+		signInTask = Task { [weak self] in
+			do {
+				let result = try await config.signIn(idToken: idToken, callbackURL: callbackURL)
+				guard let self, !Task.isCancelled else { return }
 				self.isConnecting = true
 				self.currentUserID = result.localId
 				self.currentEmailAddress = result.email
-				
-				let proxy = DataProxyConnect(userID: userID, idToken: idToken)
+
+				let proxy = DataProxyConnect(userID: result.localId, idToken: result.idToken)
 				self.currentDataProxy = proxy
 				ConnectionManager.shared.setProxy(proxy)
 				ConnectionManager.shared.start()
+			} catch {
+				guard !Task.isCancelled else { return }
+				self?.showError(message: NSLocalizedString("message.register.error.sign_in", comment: ""), showReconnect: false)
 			}
 		}
 	}
-	
+
 	/**
 	 Shows an alert dialog that informs the user of a successful connection
 	 */

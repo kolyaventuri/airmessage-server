@@ -8,71 +8,18 @@
 import Foundation
 
 extension FileHandle {
+	// Foundation reports EOF as nil. The packet and attachment loops expect empty data.
 	func readCompat(upToCount count: Int) throws -> Data {
-		if #available(macOS 10.15.4, *) {
-			return try read(upToCount: count) ?? Data()
-		} else {
-			//FileHandle.readData(ofLength:) raises an NSException if the read fails
-			var data: Data? = nil
-			try ObjC.catchException {
-				data = readData(ofLength: count)
-			}
-			return data!
-		}
+		try read(upToCount: count) ?? Data()
 	}
-	
+
+	// A socket can be closed concurrently with a write. Preserve the Objective-C
+	// exception boundary as well as errors from the throwing FileHandle API.
 	func writeCompat(contentsOf data: Data) throws {
-		var swiftError: Error? = nil
-		
+		var result: Result<Void, Error>?
 		try ObjC.catchException {
-			if #available(macOS 10.15.4, *) {
-				//Absorb NSError, since ObjC.catchException can't handle it
-				do {
-					try write(contentsOf: data)
-				} catch {
-					swiftError = error
-				}
-			} else {
-				//FileHandle.write(_:) raises an NSException if the write fails
-				write(data)
-			}
+			result = Result { try write(contentsOf: data) }
 		}
-		
-		//Throw error if needed
-		if let swiftError = swiftError {
-			throw swiftError
-		}
-	}
-	
-	func readToEndCompat() throws -> Data {
-		if #available(macOS 10.15.4, *) {
-			return try readToEnd() ?? Data()
-		} else {
-			//FileHandle.readDataToEndOfFile() raises an NSException if the read fails
-			var data: Data? = nil
-			try ObjC.catchException {
-				data = readDataToEndOfFile()
-			}
-			return data!
-		}
-	}
-	
-	func closeCompat() throws {
-		if #available(macOS 10.15, *) {
-			try close()
-		} else {
-			closeFile()
-		}
-	}
-	
-	func seekToEndCompat() throws {
-		if #available(macOS 10.15.4, *) {
-			try seekToEnd()
-		} else {
-			//FileHandle.seekToEndOfFile() raises an NSException if the write fails
-			try ObjC.catchException {
-				seekToEndOfFile()
-			}
-		}
+		try result?.get()
 	}
 }

@@ -18,8 +18,8 @@ func setDataProxyAuto() -> Bool {
 			ConnectionManager.shared.setProxy(DataProxyTCP(port: PreferencesManager.shared.serverPort))
 			return true
 		case .connect:
-			guard let userID = PreferencesManager.shared.connectUserID else {
-				LogManager.log("Couldn't set default data proxy - no Connect user ID", level: .notice)
+			guard ConnectConfiguration.current != nil, let userID = PreferencesManager.shared.connectUserID else {
+				LogManager.log("Couldn't set default data proxy - missing Connect configuration or user ID", level: .notice)
 				return false
 			}
 			ConnectionManager.shared.setProxy(DataProxyConnect(userID: userID))
@@ -48,11 +48,8 @@ func launchServer() {
 		return
 	}
 	
-	//Start listening for FaceTime calls
-	if FaceTimeHelper.isSupported && PreferencesManager.shared.faceTimeIntegration {
-		FaceTimeHelper.startIncomingCallTimer()
-	}
-	
+	updateFaceTimeIntegration()
+
 	//Start the server
 	ConnectionManager.shared.start()
 }
@@ -71,18 +68,6 @@ func checkServerPermissions() -> Bool {
 		return false
 	}
 	
-	//Check for Accessibility access (for sending messages on macOS 11+ or FaceTime)
-	if #available(macOS 11.0, *) {
-		guard AppleScriptBridge.shared.checkPermissionsAutomation() else {
-			let storyboard = NSStoryboard(name: "Main", bundle: nil)
-			let windowController = storyboard.instantiateController(withIdentifier: "AccessibilityAccess") as! NSWindowController
-			(windowController.contentViewController as! AccessibilityAccessViewController).onDone = launchServer
-			windowController.showWindow(nil)
-			
-			return false
-		}
-	}
-	
 	//Check for Full Disk Access
 	do {
 		try FileManager.default.contentsOfDirectory(atPath: NSHomeDirectory() + "/Library/Messages")
@@ -99,11 +84,44 @@ func checkServerPermissions() -> Bool {
 	return true
 }
 
+// A missing optional FaceTime permission must not block the Messages server.
+private var accessibilityWindow: NSWindowController?
+
+func updateFaceTimeIntegration() {
+	guard FaceTimeHelper.isSupported, PreferencesManager.shared.faceTimeIntegration,
+		  PreferencesManager.shared.accountType != .unknown else {
+		accessibilityWindow?.close()
+		accessibilityWindow = nil
+		FaceTimeHelper.stop()
+		return
+	}
+
+	guard AppleScriptBridge.shared.checkPermissionsAutomation() else {
+		FaceTimeHelper.stop()
+		let storyboard = NSStoryboard(name: "Main", bundle: nil)
+		let controller = storyboard.instantiateController(withIdentifier: "AccessibilityAccess") as! NSWindowController
+		(controller.contentViewController as! AccessibilityAccessViewController).onDone = {
+			accessibilityWindow = nil
+			// Leave messaging running if the user chose not to enable access.
+			if AppleScriptBridge.shared.checkPermissionsAutomation() {
+				updateFaceTimeIntegration()
+			} else {
+				PreferencesManager.shared.faceTimeIntegration = false
+			}
+		}
+		accessibilityWindow = controller
+		controller.showWindow(nil)
+		return
+	}
+	FaceTimeHelper.startIncomingCallTimer()
+}
+
 /**
 * Stops the server and resets the state to setup
 */
 func resetServer() {
 	PreferencesManager.shared.accountType = .unknown
+	updateFaceTimeIntegration()
 	NotificationNames.postUpdateSetupMode(true)
 	
 	ConnectionManager.shared.stop()

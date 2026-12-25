@@ -8,6 +8,9 @@ on main(accept)
 		
 		--Get the first notification
 		set notificationGroup to group 1 of UI element 1 of scroll area 1 of window 1 of application process "NotificationCenter"
+		--A newer, unrelated notification may have arrived since the last poll.
+		if not (exists static text 1 of notificationGroup) then return false
+		if (value of static text 1 of notificationGroup does not contain "FaceTime Video") then return false
 		
 		--Handle the call
 		if accept then

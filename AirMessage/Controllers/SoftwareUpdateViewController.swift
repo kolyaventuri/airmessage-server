@@ -15,14 +15,13 @@ class SoftwareUpdateViewController: NSViewController {
 	//Parameters
 	public var updateData: UpdateStruct!
 	
-	//State
-	private var sheetController: SoftwareUpdateProgressViewController?
-	
 	override func viewWillAppear() {
 		super.viewWillAppear()
 		
 		//Create the WebView
-		let webView = WKWebView()
+		let configuration = WKWebViewConfiguration()
+		configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+		let webView = WKWebView(frame: .zero, configuration: configuration)
 		webView.frame = webViewContainer.bounds
 		webView.navigationDelegate = self
 		webView.wantsLayer = true
@@ -35,6 +34,7 @@ class SoftwareUpdateViewController: NSViewController {
 		let parser = MarkdownParser()
 		let notesHTML = """
 						<meta name="color-scheme" content="dark light">
+						<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 						<span style="font-family: sans-serif; font-size: \(NSFont.systemFontSize)">
 						\(parser.html(from: updateData.notes))
 						</span>
@@ -61,81 +61,19 @@ class SoftwareUpdateViewController: NSViewController {
 	}
 	
 	@IBAction func onInstallUpdate(_ sender: Any) {
-		if updateData.downloadType == .external {
-			//Open the URL
-			NSWorkspace.shared.open(updateData.downloadURL)
-			
-			//Close the window
-			view.window!.close()
-		} else {
-			//Start installing the update
-			let updateStarted = UpdateHelper.install(
-					update: updateData,
-					onProgress: { [weak self] progress in
-						if let sheetController = self?.sheetController {
-							//Update the progress bar
-							sheetController.progressIndicator.doubleValue = progress
-						}
-					},
-					onSuccess: { [weak self] in
-						guard let self = self else { return }
-						
-						//Dismiss the sheet
-						if let theSheetController = self.sheetController {
-							self.dismiss(theSheetController)
-							self.sheetController = nil
-						}
-						
-						//Close the window
-						self.view.window!.close()
-					},
-					onError: { [weak self] code, description in
-						guard let self = self else { return }
-						
-						//Dismiss the sheet
-						if let theSheetController = self.sheetController {
-							self.dismiss(theSheetController)
-							self.sheetController = nil
-						}
-						
-						//Show an alert
-						let alertMessage: String
-						switch code {
-							case .download:
-								alertMessage = NSLocalizedString("message.update.error.download", comment: "")
-							case .badPackage:
-								alertMessage = NSLocalizedString("message.update.error.invalid_package", comment: "")
-							case .internalError:
-								alertMessage = NSLocalizedString("message.update.error.internal", comment: "")
-							case .readOnlyVolume:
-								alertMessage = NSLocalizedString("message.update.error.readonly_volume", comment: "")
-						}
-						
-						let alert = NSAlert()
-						alert.alertStyle = .critical
-						alert.messageText = alertMessage
-						alert.beginSheetModal(for: self.view.window!)
-					}
-			)
-			
-			if updateStarted {
-				//Show a progress popup
-				let storyboard = NSStoryboard(name: "Main", bundle: nil)
-				let windowController = storyboard.instantiateController(withIdentifier: "SoftwareUpdateProgress") as! SoftwareUpdateProgressViewController
-				presentAsSheet(windowController)
-				sheetController = windowController
-			}
-		}
+		// The fork has no signed installation channel. Only open a user-approved HTTPS link.
+		NSWorkspace.shared.open(updateData.downloadURL)
+		view.window?.close()
 	}
 }
 
 extension SoftwareUpdateViewController: WKNavigationDelegate {
 	//Open clicked links in the browser
 	func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-		if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
+		if navigationAction.navigationType == .linkActivated, let url = UpdateHelper.httpsURL(navigationAction.request.url?.absoluteString) {
 			NSWorkspace.shared.open(url)
 			decisionHandler(.cancel)
-		} else if navigationAction.navigationType == .reload {
+		} else if navigationAction.request.url?.absoluteString != "about:blank" {
 			decisionHandler(.cancel)
 		} else {
 			decisionHandler(.allow)

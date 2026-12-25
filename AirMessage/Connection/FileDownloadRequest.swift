@@ -20,7 +20,11 @@ class FileDownloadRequest {
 	
 	let requestID: Int16
 	let fileName: String
-	let customData: Any
+	enum Destination {
+		case existing(String)
+		case new([String], String)
+	}
+	let destination: Destination
 	
 	private(set) var packetsWritten = 0
 	
@@ -38,26 +42,37 @@ class FileDownloadRequest {
 	 - Parameters:
 	   - fileName: The name of the file to save
 	   - requestID: A number to represent this request, not used internally
-	   - customData: Any extra data to associate with this request, not used internally
+	   - destination: The recipient or existing conversation
+	   - temporaryDirectory: Parent directory for the private upload directory
 	 */
-	init(fileName: String, requestID: Int16, customData: Any) throws {
+	init(fileName: String, requestID: Int16, destination: Destination, temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws {
+		// A remote client supplies a single filename, never a path.
+		guard !fileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+			  fileName != ".", fileName != "..",
+			  fileName.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:\0\r\n")) == nil else {
+			throw CocoaError(.fileWriteInvalidFileName)
+		}
+
 		self.fileName = fileName
 		self.requestID = requestID
-		self.customData = customData
+		self.destination = destination
 		
 		//Initialize the decompression pipe
 		decompressPipe = try CompressionPipeInflate()
 		
 		//Find a place to store this file
-		fileDirURL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true).appendingPathComponent(UUID().uuidString, isDirectory: true)
-		try FileManager.default.createDirectory(at: fileDirURL, withIntermediateDirectories: false, attributes: nil)
+		fileDirURL = temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
 		fileURL = fileDirURL.appendingPathComponent(fileName, isDirectory: false)
-		guard FileManager.default.createFile(atPath: fileURL.path, contents: nil) else {
-			throw FileDownloadRequestCreateError(path: fileURL.path)
+		guard fileURL.lastPathComponent == fileName,
+			  fileURL.standardizedFileURL.deletingLastPathComponent().path == fileDirURL.standardizedFileURL.path else {
+			throw CocoaError(.fileWriteInvalidFileName)
 		}
-		
-		//Open a file handle to the file
+
+		try FileManager.default.createDirectory(at: fileDirURL, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
 		do {
+			guard FileManager.default.createFile(atPath: fileURL.path, contents: nil) else {
+				throw FileDownloadRequestCreateError(path: fileURL.path)
+			}
 			fileHandle = try FileHandle(forWritingTo: fileURL)
 		} catch {
 			//Clean up and rethrow
@@ -89,14 +104,14 @@ class FileDownloadRequest {
 	 Starts or resets the timeout timer, which invokes `timeoutCallback`
 	 */
 	func startTimeoutTimer() {
-		CustomQueue.timerQueue.sync {
+		runOnQueue(queue: CustomQueue.timerQueue, key: CustomQueue.timerQueueKey) {
 			//Cancel the old timer
 			timeoutTimer?.cancel()
 			
 			//Create the new timer
 			let timer = DispatchSource.makeTimerSource(queue: CustomQueue.timerQueue)
 			timer.schedule(deadline: .now() + FileDownloadRequest.timeout, repeating: .never)
-			timer.setEventHandler(handler: onTimeout)
+			timer.setEventHandler { [weak self] in self?.onTimeout() }
 			timer.resume()
 			timeoutTimer = timer
 		}
@@ -106,7 +121,7 @@ class FileDownloadRequest {
 	 Cancels the current timeout timer
 	 */
 	func stopTimeoutTimer() {
-		CustomQueue.timerQueue.sync {
+		runOnQueue(queue: CustomQueue.timerQueue, key: CustomQueue.timerQueueKey) {
 			timeoutTimer?.cancel()
 			timeoutTimer = nil
 		}
@@ -119,7 +134,7 @@ class FileDownloadRequest {
 	
 	func cleanUp() throws {
 		//Close the file handle
-		try? fileHandle.closeCompat()
+		try? fileHandle.close()
 		
 		//Remove the directory
 		try FileManager.default.removeItem(at: fileDirURL)

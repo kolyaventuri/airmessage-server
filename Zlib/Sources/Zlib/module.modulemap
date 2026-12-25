@@ -1,5 +1,5 @@
 module Zlib [system] {
     header "shim.h"
-    link "zlib"
+    link "z"
     export *
 }

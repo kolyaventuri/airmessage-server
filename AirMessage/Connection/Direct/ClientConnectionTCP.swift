@@ -6,7 +6,19 @@ import Foundation
 
 class ClientConnectionTCP: ClientConnection {
 	//Constants
-	private static let headerLen = MemoryLayout<Int32>.size + MemoryLayout<Bool>.size
+	private static let headerLen = MemoryLayout<Int32>.size + 1
+
+	/// The flag is one wire byte. Only 0 and 1 are valid encryption states.
+	static func parseHeader(_ data: Data) throws -> (length: Int, isEncrypted: Bool) {
+		guard data.count == headerLen else { throw PackingError.rangeError }
+		var header = BytePacker(from: data)
+		let length = Int(try header.unpackInt())
+		guard length > 0 else { throw PackingError.rangeError }
+		guard length < CommConst.maxPacketAllocation else { throw PackingError.allocationError }
+		let flag = try header.unpackByte()
+		guard flag == 0 || flag == 1 else { throw PackingError.encodingError }
+		return (length, flag == 1)
+	}
 	
 	//Parameters
 	private let handle: FileHandle
@@ -44,24 +56,10 @@ class ClientConnectionTCP: ClientConnection {
 					
 					//Read packet header
 					let packetHeader = try ClientConnectionTCP.read(handle: self.handle, exactCount: ClientConnectionTCP.headerLen)
-					let (contentLen, isEncrypted) = packetHeader.withUnsafeBytes { ptr in
-						(
-							Int32(bigEndian: ptr.load(fromByteOffset: 0, as: Int32.self)),
-							ptr.load(fromByteOffset: MemoryLayout<Int32>.size, as: Bool.self)
-						)
-					}
-					
-					//Check if the content length is greater than the maximum packet allocation
-					guard contentLen < CommConst.maxPacketAllocation else {
-						//Log and disconnect
-						LogManager.log("Rejecting large packet (size \(contentLen))", level: .notice)
-						
-						self.stop()
-						break
-					}
+					let (contentLen, isEncrypted) = try ClientConnectionTCP.parseHeader(packetHeader)
 					
 					//Read the content
-					let packetContent = try ClientConnectionTCP.read(handle: self.handle, exactCount: Int(contentLen))
+					let packetContent = try ClientConnectionTCP.read(handle: self.handle, exactCount: contentLen)
 					self.delegate?.clientConnectionTCP(self, didReceive: packetContent, isEncrypted: isEncrypted)
 				}
 			} catch {
@@ -88,7 +86,7 @@ class ClientConnectionTCP: ClientConnection {
 		
 		//Close the file handle
 		do {
-			try handle.closeCompat()
+			try handle.close()
 		} catch {
 			LogManager.log("An error occurred while closing a client handle: \(error)", level: .notice)
 		}
@@ -123,14 +121,15 @@ class ClientConnectionTCP: ClientConnection {
 		guard isRunning.value else { return false }
 		
 		//Create the packet structure
-		var output = Data(capacity: MemoryLayout<Int32>.size + MemoryLayout<Bool>.size + data.count)
-		withUnsafeBytes(of: Int32(data.count).bigEndian) { output.append(contentsOf: $0) }
-		output.append(isEncrypted ? 1 : 0)
-		output.append(data)
+		guard !data.isEmpty, let length = Int32(exactly: data.count) else { return false }
+		var output = BytePacker(capacity: Self.headerLen + data.count)
+		output.pack(int: length)
+		output.pack(bool: isEncrypted)
+		output.pack(data: data)
 		
 		//Write the packet
 		do {
-			try handle.writeCompat(contentsOf: output)
+			try handle.writeCompat(contentsOf: output.data)
 		} catch {
 			LogManager.log("An error occurred while writing client data to \(address): \(error.localizedDescription)", level: .notice)
 			return false

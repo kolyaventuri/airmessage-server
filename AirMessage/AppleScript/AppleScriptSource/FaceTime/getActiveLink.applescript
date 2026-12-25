@@ -6,8 +6,10 @@ tell application "FaceTime" to activate
 --Wait for FaceTime to initialize
 tell application "System Events"
 	tell process "FaceTime"
+		set windowDeadline to (current date) + 10
 		set windowReady to false
 		repeat while not windowReady
+			if (current date) > windowDeadline then error "FaceTime window timed out"
 			if exists window 1 then
 				set windowReady to true
 				exit repeat
@@ -36,7 +38,9 @@ tell application "System Events"
 		set the clipboard to ""
 		
 		# Wait for "share link" button to appear
+		set actionDeadline to (current date) + 10
 		repeat
+			if (current date) > actionDeadline then error "FaceTime action timed out"
 			if exists of button 2 of last group of list 1 of list 1 of scroll area 2 of window 1 then
 				--Click "share link" button
 				set linkButton to button 2 of last group of list 1 of list 1 of scroll area 2 of window 1

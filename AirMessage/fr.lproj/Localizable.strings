@@ -25,7 +25,7 @@
 "action.auto_update"="Vérifier les mises à jour automatiquement";
 "action.beta_update"="Recevoir les mises à jour bêta";
 "action.remind_me_later"="Rappelez-moi plus tard";
-"action.install_update"="Installer";
+"action.install_update"="Télécharger";
 "action.check_for_updates"="Vérifier les mises à jour…";
 "action.about_airmessage"="À propos d'AirMessage";
 "action.quit_airmessage"="Quitter AirMessage";
@@ -56,6 +56,7 @@
 "label.currently_connected"="Actuellement connecté";
 
 "message.intro.title"="Bienvenue à AirMessage Server!";
+"message.intro.direct"="Définissez un mot de passe, puis connectez votre appareil avec l’adresse de ce Mac. La barre de menus donne accès à l’état du serveur et aux réglages.";
 "message.intro.body"="AirMessage Server se place dans votre barre de menu. Cliquez sur l'icône pour vérifier l'état et la configuration du serveur. Pour commencer, veuillez choisir la manière dont vous souhaitez configurer votre serveur.";
 
 "message.keychain.error"="Échec du chargement des données du trousseau";
@@ -72,7 +73,7 @@
 "message.grant.automation_access.instructions"="Trouvez AirMessage dans la liste Automatisation, et cochez la case Messages";
 
 "message.grant.accessibility_access"="Accorder l'accès d'accessibilité à AirMessage";
-"message.grant_accessibility_access.explanation"="AirMessage Server a besoin de l'accès à l'accessibilité pour pouvoir envoyer des messages et passer des appels FaceTime.";
+"message.grant.accessibility_access.explanation"="Seule l’intégration FaceTime nécessite l’accès à l’accessibilité. Dans Automatisation, autorisez aussi AirMessage à contrôler Événements système.";
 "message.grant.accessibility_access.step1"="• Cliquez sur le cadenas dans le coin inférieur gauche de la fenêtre";
 "message.grant.accessibility_access.step2"="• Ajoutez AirMessage à la liste d'accessibilité";
 

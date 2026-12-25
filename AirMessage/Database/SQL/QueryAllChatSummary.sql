@@ -3,12 +3,13 @@ SELECT
 	chat.display_name AS "chat.display_name",
 	chat.service_name AS "chat.service_name",
 	message.attributedBody AS "message.attributedBody",
+	message.text AS "message.text",
+	message.expressive_send_style_id AS "message.expressive_send_style_id",
 	message.date AS "message.date",
 	message.is_from_me AS "message.is_from_me",
 	handle.id AS "handle.id",
 	sub2.member_list AS member_list,
 	GROUP_CONCAT(attachment.mime_type) AS attachment_list
-	%1$@ /* Extra fields, leading comma will be inserted */
 FROM (
 	/* Join chats to members, concat to member_list */
 	SELECT

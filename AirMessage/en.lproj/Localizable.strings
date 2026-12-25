@@ -25,7 +25,7 @@
 "action.beta_update"="Receive beta updates";
 "action.facetime_integration"="Enable FaceTime integration (Experimental)";
 "action.remind_me_later"="Remind Me Later";
-"action.install_update"="Install Update";
+"action.install_update"="Download Update";
 "action.check_for_updates"="Check for Updates…";
 "action.about_airmessage"="About AirMessage";
 "action.quit_airmessage"="Quit AirMessage";
@@ -56,6 +56,7 @@
 "label.currently_connected"="Currently connected";
 
 "message.intro.title"="Welcome to AirMessage Server!";
+"message.intro.direct"="Set a server password, then connect from your device using this Mac’s address. You can check server status and change settings from the menu bar.";
 "message.intro.body"="AirMessage Server lives in your menu bar. Click the icon to check server status and configuration. To get started, please choose how you would like to set up your server.";
 
 "message.keychain.error"="Failed to load Keychain data";
@@ -72,7 +73,7 @@
 "message.grant.automation_access.instructions"="Find AirMessage in the Automation list, and click the checkbox for Messages.";
 
 "message.grant.accessibility_access"="Grant Accessibility Access to AirMessage";
-"message.grant.accessibility_access.explanation"="AirMessage Server needs Accessibility access in order to send messages and make FaceTime calls.";
+"message.grant.accessibility_access.explanation"="Only FaceTime integration requires Accessibility access. Allow AirMessage to control System Events under Automation as well.";
 "message.grant.accessibility_access.step1"="• Click the lock in the bottom-left corner of the window";
 "message.grant.accessibility_access.step2"="• Add AirMessage to the Accessibility list";
 

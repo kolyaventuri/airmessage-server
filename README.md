@@ -1,35 +1,67 @@
 # AirMessage Server
 
+AirMessage Server runs in the Mac menu bar and connects AirMessage clients to Messages on that Mac.
+
 ![AirMessage for Android and AirMessage for web connected to AirMessage Server](README/overview.png)
 
-AirMessage lets people use iMessage on the devices they like.
-**AirMessage Server** functions as the bridge between AirMessage client apps and iMessage by running as a service on a Mac computer.
+[Android client](https://github.com/airmessage/airmessage-android) ·
+[Web client](https://github.com/airmessage/airmessage-web) ·
+[Community Connect server](https://github.com/airmessage/airmessage-connect-java)
 
-Other AirMessage repositories:
-[Android](https://github.com/airmessage/airmessage-android) |
-[Web](https://github.com/airmessage/airmessage-web) |
-[Connect (community)](https://github.com/airmessage/airmessage-connect-java)
+## What changed in this fork
 
-## Getting started
+The [October 2022 baseline](https://github.com/airmessage/airmessage-server/commit/0cb840029046661da408814e1e1189575919177a) targeted Xcode 13, used a manual OpenSSL 3.0.5 build and depended on a WebSocket fork for older Macs. This fork targets **macOS 12 or later** and uses CryptoKit, CommonCrypto, URLSession and the system zlib. It keeps the AirMessage 5.5 packet format and Connect protocol 1.
 
-As AirMessage Server runs on OS X 10.10, this repository targets Xcode 13. To compile with Xcode 14, change the deployment target to macOS 10.13.
+Direct connections work without service credentials. Connect, crash reporting and update checks are disabled by default. The app uses its own bundle identifier, `co.kolya.AirMessageServer`, with separate preferences, application support files and Keychain entries. Set up the fork separately if you previously used the upstream app.
 
-To generate a universal OpenSSL binary to link, run `Configure.command` in the `OpenSSL` directory.
+## Build and test
 
-AirMessage Server uses a configuration file to associate with online services like Firebase and Sentry.
-The app will not build without valid configuration files, so to get started quickly, you can copy the provided default file to use a pre-configured Firebase project, or you may provide your own Firebase configuration file:
-- `AirMessage/Secrets.default.xcconfig` > `AirMessage/Secrets.xcconfig`
+Open `AirMessage.xcodeproj` in Xcode and select the shared **AirMessage** scheme. The project was tested with Xcode 27 and Swift 6.4 in Swift 5 language mode. The test target requires macOS 14 or later. Xcode downloads the Swift packages on the first build using the versions in [Package.resolved](AirMessage.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved).
 
-## Building and running for AirMessage Connect
+From the repository root, run the tests and build a universal Release app for Apple silicon and Intel.
 
-In order to help developers get started quickly, we host a separate open-source version of AirMessage Connect at `connect-open.airmessage.org`.
-The default configuration is pre-configured to authenticate and connect to this server.
-Since this version of AirMessage Connect is hosted in a separate environment from official servers, you will have to connect client apps to the same AirMessage Connect server.
+```sh
+xcodebuild -project AirMessage.xcodeproj -scheme AirMessage \
+  -derivedDataPath build -disableAutomaticPackageResolution \
+  -destination 'platform=macOS' -configuration Debug test
 
-We kindly ask that you do not use AirMessage's official Connect servers with any unofficial builds of AirMessage-compatible software.
+xcodebuild -project AirMessage.xcodeproj -scheme AirMessage \
+  -derivedDataPath build -disableAutomaticPackageResolution \
+  -destination 'generic/platform=macOS' -configuration Release build
+```
 
----
+The app is at `build/Build/Products/Release/AirMessage.app`. Local builds use ad hoc signing. For a persistent installation, choose a stable signing identity and place the app in its final location before granting permissions. Rebuilding with ad hoc signing can require granting access again.
 
-Thank you for your interest in contributing to AirMessage!
-You're helping to shape the future of an open, secure messaging market.
-Should you have any questions, comments, or concerns, please shoot an email to [hello@airmessage.org](mailto:hello@airmessage.org).
+## Set up a direct connection
+
+1. Sign in to Messages on your Mac and make sure you can send and receive messages.
+2. Launch AirMessage, select **Configure Manually** and set a strong, unique server password.
+3. Allow Automation for Messages and grant AirMessage Full Disk Access to read message history and attachments. Restart AirMessage if macOS prompts you to do so.
+4. In a compatible client, use the Mac’s address, the server password and TCP port `1359` by default. The listener accepts connections on all IPv4 interfaces. Restrict access to a trusted LAN or VPN and keep the port off the public internet.
+
+You can address a single recipient or an existing conversation. **Create new group chats in Messages on the Mac first.** The old workaround sent repeated Command-Return keystrokes to the foreground window and has been removed.
+
+FaceTime support is experimental and depends on the current FaceTime interface. Enabling it requires Accessibility and Automation access for System Events. You can leave it off for messaging.
+
+## Optional services
+
+[Configuration.xcconfig](AirMessage/Configuration.xcconfig) contains the defaults. To override them locally, create `AirMessage/Secrets.xcconfig`, which Git ignores, and rebuild. Values are embedded in the app bundle. Only use credentials suitable for a distributed desktop client.
+
+| Service | Settings |
+| --- | --- |
+| Connect | Set `FIREBASE_API_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and a secure WebSocket `CONNECT_ENDPOINT`. Use a Google desktop OAuth client and enable Google sign-in for the Firebase project. Configure clients for the same relay and project. Please keep unofficial builds off the official AirMessage servers. |
+| Crash reporting | Set `SENTRY_DSN` for Release builds. The build does not upload symbols automatically. |
+| Updates | Set `UPDATE_BASE_URL` to an HTTPS directory hosting `server.json` and optionally `server-beta.json`. Users open the HTTPS download in a browser and install it manually. Clients cannot trigger an unattended installation. |
+
+In an xcconfig file, `//` starts a comment. Use an empty build setting expansion to preserve the URL.
+
+```xcconfig
+CONNECT_ENDPOINT = wss:/$()/relay.example.org
+UPDATE_BASE_URL = https:/$()/updates.example.org/airmessage
+```
+
+## Verification before distribution
+
+The test host skips normal server startup. Tests use synthetic Messages databases and attachments, known protocol fixtures and a loopback TCP listener. They do not require a Messages account or service credentials.
+
+Before distributing a build, test with a dedicated Mac account and a compatible client. Check permission prompts, history sync, direct and existing-group sends, attachments and reconnects. Test on the oldest supported macOS and on Intel hardware. Exercise any enabled relay, FaceTime and update settings separately, then sign and notarize the release.

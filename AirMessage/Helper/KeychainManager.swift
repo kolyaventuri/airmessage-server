@@ -9,7 +9,7 @@ import Foundation
 import Security
 import AppKit
 
-private let keychainService = "AirMessage"
+private let keychainService = Bundle.main.bundleIdentifier!
 
 class KeychainManager {
 	private init() {}

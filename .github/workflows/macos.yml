@@ -1,0 +1,42 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run unit tests
+        run: >-
+          xcodebuild -project AirMessage.xcodeproj -scheme AirMessage
+          -derivedDataPath build -destination 'platform=macOS' -disableAutomaticPackageResolution
+          -configuration Debug test
+      - name: Build release
+        run: >-
+          xcodebuild -project AirMessage.xcodeproj -scheme AirMessage
+          -derivedDataPath build -destination 'generic/platform=macOS' -disableAutomaticPackageResolution
+          -configuration Release build
+      - name: Verify universal app and Release permissions
+        run: |
+          app=build/Build/Products/Release/AirMessage.app
+          codesign --verify --deep --strict "$app"
+          python3 - "$app" <<'PY'
+          import plistlib, subprocess, sys
+          app = sys.argv[1]
+          archs = subprocess.check_output(["lipo", "-archs", app + "/Contents/MacOS/AirMessage"])
+          assert {b"arm64", b"x86_64"} <= set(archs.split())
+          raw = subprocess.check_output(["codesign", "--display", "--entitlements", "-", "--xml", app])
+          entitlements = plistlib.loads(raw)
+          assert entitlements.get("com.apple.security.automation.apple-events")
+          assert not entitlements.get("com.apple.security.get-task-allow")
+          PY

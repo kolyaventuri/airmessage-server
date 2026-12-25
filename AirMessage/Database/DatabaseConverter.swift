@@ -5,6 +5,41 @@
 import Foundation
 import SQLite
 
+/// Shared column indices keep large syncs from rebuilding a dictionary for each row.
+/// Some Messages fields are nullable, including fields supplied by an outer join.
+struct DatabaseRow {
+	let values: Statement.Element
+	let indices: [String: Int]
+
+	subscript(_ column: String) -> Binding? {
+		guard let index = indices[column] else { return nil }
+		return values[index]
+	}
+
+	func integer(_ column: String) -> Int64 {
+		self[column] as? Int64 ?? 0
+	}
+
+	func string(_ column: String) -> String? {
+		self[column] as? String
+	}
+}
+
+extension Statement {
+	// SQLite.swift's Sequence iterator uses try! internally. Let database errors
+	// propagate to the request or scanner instead of terminating the process.
+	func compactMapRows<T>(_ transform: (DatabaseRow) throws -> T?) throws -> [T] {
+		let indices = DatabaseConverter.makeColumnIndexDict(columnNames)
+		var result: [T] = []
+		while let values = try failableNext() {
+			if let item = try transform(DatabaseRow(values: values, indices: indices)) {
+				result.append(item)
+			}
+		}
+		return result
+	}
+}
+
 class DatabaseConverter {
 	enum MessageItemType: Int {
 		case message = 0
@@ -62,228 +97,148 @@ class DatabaseConverter {
 		return DBFetchGrouping(conversationItems: conversationItemArray, looseModifiers: looseModifiers)
 	}
 	
-	/**
-	 Processes a row database row of common columns into a `DatabaseMessageRow`
-	 - Parameters:
-	   - row: The row to process
-	   - indices: The index dict to use to reference row columns
-	   - db: The database to use for subsequent queries
-	 - Returns: A `DatabaseMessageRow` that represents the information held in this row, or `nil` if the conversion failed
-	 - Throws: SQL execution errors
-	 */
-	static func processMessageRow(_ row: Statement.Element, withIndices indices: [String: Int], ofDB db: Connection) throws -> DatabaseMessageRow? {
-		//Common message parameters
-		let rowID = row[indices["message.ROWID"]!] as! Int64
-		let guid = row[indices["message.guid"]!] as! String
-		let chatGUID = row[indices["chat.guid"]!] as! String
-		let date = row[indices["message.date"]!] as! Int64
-		
-		let sender = (row[indices["message.is_from_me"]!] as! Int64 != 0) ? nil : (row[indices["sender_handle.id"]!] as! String?)
-		let itemType = MessageItemType(rawValue: Int(row[indices["message.item_type"]!] as! Int64))
-		
-		if itemType == .message {
-			if #available(macOS 10.12, *) {
-				//Getting the association info
-				let associatedMessage = row[indices["message.associated_message_guid"]!] as! String?
-				let associationType = row[indices["message.associated_message_type"]!] as! Int64
-				let associationIndex = row[indices["message.associated_message_range_location"]!] as! Int64
-				
-				//Checking if there is an association
-				if associationType != 0 {
-					guard let associatedMessage = associatedMessage else {
-						LogManager.log("Expected an associated message GUID for message \(guid), none found", level: .error)
-						return nil
-					}
-					
-					//Example association string: p:0/69C164B2-2A14-4462-87FA-3D79094CFD83
-					//Splitting the association between the protocol and GUID
-					let associationData = associatedMessage.components(separatedBy: ":")
-					
-					let associatedMessageGUID: String
-					//Associated with message extension (content from iMessage apps)
-					if associationData[0] == "bp" {
-						associatedMessageGUID = associationData[1]
-					}
-					//Standard association
-					else if associationData[0] == "p" {
-						//Get string after the '/'
-						let part = associationData[1]
-						associatedMessageGUID = String(part[part.index(after: part.firstIndex(of: "/")!)...])
-					} else {
-						//Unknown type
-						LogManager.log("Encountered unexpected association data: \(associatedMessage)", level: .error)
-						return nil
-					}
-					
-					//Checking if the association is a sticker
-					if associationType >= 1000 && associationType < 2000 {
-						//Retrieving the sticker data
-						guard let sticker = try fetchStickerData(ofMessage: rowID, ofDB: db) else {
-							return nil
-						}
-						
-						return .modifier(StickerModifierInfo(
-								messageGUID: associatedMessageGUID,
-								messageIndex: Int32(associationIndex),
-								fileGUID: sticker.guid,
-								sender: sender,
-								date: convertDBTime(fromDB: date),
-								data: sticker.data,
-								type: sticker.type
-						))
-					}
-					/*
-					 Otherwise checking if the association is a tapback
-					 2000 - 2999 = tapback added
-					 3000 - 3999 = tapback removed
-					 */
-					else if associationType < 4000 {
-						//Getting the tapback association info
-						let tapbackAdded = associationType >= 2000 && associationType < 3000
-						let tapbackType = associationType % 1000
-						
-						return .modifier(TapbackModifierInfo(
-								messageGUID: associatedMessageGUID,
-								messageIndex: Int32(associationIndex),
-								sender: sender,
-								isAddition: tapbackAdded,
-								tapbackType: Int32(tapbackType)
-						))
-					}
+	static func processMessageRow(_ row: DatabaseRow, ofDB db: Connection) throws -> DatabaseMessageRow? {
+		guard let rowID = row["message.ROWID"] as? Int64,
+			  let guid = row.string("message.guid"),
+			  let chatGUID = row.string("chat.guid"),
+			  let date = row["message.date"] as? Int64,
+			  let type = row["message.item_type"] as? Int64,
+			  let itemType = MessageItemType(rawValue: Int(type)) else { return nil }
+
+		let sender = row.integer("message.is_from_me") != 0 ? nil : row.string("sender_handle.id")
+
+		switch itemType {
+		case .message:
+			let associationType = row.integer("message.associated_message_type")
+			if (1000..<4000).contains(associationType) {
+				guard let associatedMessage = row.string("message.associated_message_guid"),
+					  let targetGUID = associationTarget(associatedMessage),
+					  let index = Int32(exactly: row.integer("message.associated_message_range_location")) else {
+					return nil
 				}
-			}
-			
-			//Message-specific parameters
-			let text = parseAttributedBody(row[indices["message.attributedBody"]!] as! SQLite.Blob?, withLogID: guid)
-			let subject = row[indices["message.subject"]!] as! String?
-			let sendEffect: String?
-			if #available(macOS 10.12, *) {
-				sendEffect = row[indices["message.expressive_send_style_id"]!] as! String?
-			} else {
-				sendEffect = nil
-			}
-			let state = mapMessageStateCode(
-					isSent: row[indices["message.is_sent"]!] as! Int64 != 0,
-					isDelivered: row[indices["message.is_delivered"]!] as! Int64 != 0,
-					isRead: row[indices["message.is_read"]!] as! Int64 != 0
-			)
-			let error = mapMessageErrorCode(Int(row[indices["message.error"]!] as! Int64))
-			let dateRead = row[indices["message.date_read"]!] as! Int64
-			let attachments = try fetchAttachments(ofMessage: rowID, withChecksum: sender == nil, ofDB: db)
-			
-			return .message(MessageInfo(
-					serverID: rowID,
-					guid: guid,
-					chatGUID: chatGUID,
-					date: convertDBTime(fromDB: date),
-					text: text,
-					subject: subject,
+
+				if associationType < 2000 {
+					guard let sticker = try fetchStickerData(ofMessage: rowID, ofDB: db) else { return nil }
+					return .modifier(StickerModifierInfo(
+						messageGUID: targetGUID,
+						messageIndex: index,
+						fileGUID: sticker.guid,
+						sender: sender,
+						date: convertDBTime(fromDB: date),
+						data: sticker.data,
+						type: sticker.type
+					))
+				}
+
+				return .modifier(TapbackModifierInfo(
+					messageGUID: targetGUID,
+					messageIndex: index,
 					sender: sender,
-					attachments: attachments,
-					stickers: [],
-					tapbacks: [],
-					sendEffect: sendEffect,
-					state: state,
-					error: error,
-					dateRead: convertDBTime(fromDB: dateRead)
+					isAddition: associationType < 3000,
+					tapbackType: Int32(associationType % 1000)
+				))
+			}
+
+			let attachments = try fetchAttachments(ofMessage: rowID, withChecksum: sender == nil, ofDB: db)
+			return .message(MessageInfo(
+				serverID: rowID,
+				guid: guid,
+				chatGUID: chatGUID,
+				date: convertDBTime(fromDB: date),
+				text: messageText(row),
+				subject: row.string("message.subject"),
+				sender: sender,
+				attachments: attachments,
+				stickers: [],
+				tapbacks: [],
+				sendEffect: row.string("message.expressive_send_style_id"),
+				state: messageState(row),
+				error: mapMessageErrorCode(Int(row.integer("message.error"))),
+				dateRead: convertDBTime(fromDB: row.integer("message.date_read"))
 			))
-		} else if itemType == .groupAction {
-			let other = row[indices["other_handle.id"]!] as! String?
-			let actionType = mapGroupActionType(Int(row[indices["message.group_action_type"]!] as! Int64))
-			
+		case .groupAction:
 			return .message(GroupActionInfo(
-					serverID: rowID,
-					guid: guid,
-					chatGUID: chatGUID,
-					date: convertDBTime(fromDB: date),
-					agent: sender,
-					other: other,
-					subtype: actionType
+				serverID: rowID,
+				guid: guid,
+				chatGUID: chatGUID,
+				date: convertDBTime(fromDB: date),
+				agent: sender,
+				other: row.string("other_handle.id"),
+				subtype: mapGroupActionType(Int(row.integer("message.group_action_type")))
 			))
-		} else if itemType == .chatRename {
-			let chatName = row[indices["message.group_title"]!] as! String?
-			
+		case .chatRename:
 			return .message(ChatRenameActionInfo(
-					serverID: rowID,
-					guid: guid,
-					chatGUID: chatGUID,
-					date: convertDBTime(fromDB: date),
-					agent: sender,
-					updatedName: chatName
+				serverID: rowID,
+				guid: guid,
+				chatGUID: chatGUID,
+				date: convertDBTime(fromDB: date),
+				agent: sender,
+				updatedName: row.string("message.group_title")
 			))
+		case .chatLeave:
+			return nil
 		}
-		
-		return nil
 	}
-	
-	/**
-	 Processes a message database row into an `ActivityStatusModifierInfo`
-	 - Parameters:
-	   - row: The row to process
-	   - indices: The index dict to use to reference row columns
-	 - Returns: A `ActivityStatusModifierInfo` to represent the message row
-	 */
-	static func processActivityStatusRow(_ row: Statement.Element, withIndices indices: [String: Int]) -> ActivityStatusModifierInfo {
-		//Read the row data
-		let messageGUID = row[indices["message.guid"]!] as! String
-		let state = DatabaseConverter.mapMessageStateCode(
-				isSent: row[indices["message.is_sent"]!] as! Int64 != 0,
-				isDelivered: row[indices["message.is_delivered"]!] as! Int64 != 0,
-				isRead: row[indices["message.is_read"]!] as! Int64 != 0
+
+	/// Associations refer to a part (p:0/GUID), a balloon (bp:GUID), or the message itself.
+	private static func associationTarget(_ value: String) -> String? {
+		if value.hasPrefix("bp:"), value.count > 3 {
+			return String(value.dropFirst(3))
+		}
+		if value.hasPrefix("p:") {
+			let parts = value.dropFirst(2).split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+			guard parts.count == 2, UInt(parts[0]) != nil, !parts[1].isEmpty else { return nil }
+			return String(parts[1])
+		}
+		return UUID(uuidString: value) == nil ? nil : value
+	}
+
+	private static func messageState(_ row: DatabaseRow) -> MessageInfo.State {
+		mapMessageStateCode(
+			isSent: row.integer("message.is_sent") != 0,
+			isDelivered: row.integer("message.is_delivered") != 0,
+			isRead: row.integer("message.is_read") != 0
 		)
-		let dateRead = row[indices["message.date_read"]!] as! Int64
-		
-		return ActivityStatusModifierInfo(messageGUID: messageGUID, state: state, dateRead: convertDBTime(fromDB: dateRead))
 	}
-	
-	/**
-	 Processes a chat database row into a `ConversationInfo`
-	 */
-	static func processConversationRow(_ row: Statement.Element, withIndices indices: [String: Int]) -> ConversationInfo {
-		let guid = row[indices["chat.guid"]!] as! String
-		let name = row[indices["chat.display_name"]!] as! String?
-		let service = row[indices["chat.service_name"]!] as! String
-		let members: [String] = (row[indices["member_list"]!] as! String?)
-			.map { $0.components(separatedBy: ",") } ?? []
-		
-		return ConversationInfo(guid: guid, service: service, name: name, members: members)
+
+	static func processActivityStatusRow(_ row: DatabaseRow) -> ActivityStatusModifierInfo? {
+		guard let guid = row.string("message.guid") else { return nil }
+		return ActivityStatusModifierInfo(
+			messageGUID: guid,
+			state: messageState(row),
+			dateRead: convertDBTime(fromDB: row.integer("message.date_read"))
+		)
 	}
-	
-	/**
-	 Processes a chat database row into a `LiteConversationInfo`
-	 */
-	static func processLiteConversationRow(_ row: Statement.Element, withIndices indices: [String: Int]) -> LiteConversationInfo {
-		let guid = row[indices["chat.guid"]!] as! String
-		let service = row[indices["chat.service_name"]!] as! String
-		let name = row[indices["chat.display_name"]!] as! String?
-		let members = (row[indices["member_list"]!] as! String)
-			.components(separatedBy: ",")
-		
-		let lastMessageDate = row[indices["message.date"]!] as! Int64
-		let lastMessageText = parseAttributedBody(row[indices["message.attributedBody"]!] as! SQLite.Blob?)
-		let lastMessageSendStyle: String?
-		if #available(macOS 10.12, *) {
-			lastMessageSendStyle = row[indices["message.expressive_send_style_id"]!] as! String?
-		} else {
-			lastMessageSendStyle = nil
-		}
-		let lastMessageSender: String? = (row[indices["message.is_from_me"]!] as! Int64 != 0) ? nil : (row[indices["handle.id"]!] as! String)
-		let lastMessageAttachments = (row[indices["attachment_list"]!] as! String?)
-			.map { $0.components(separatedBy: ",") } ?? []
-		
-		return LiteConversationInfo(
+
+	static func processConversationRow(_ row: DatabaseRow) -> ConversationInfo? {
+		guard let guid = row.string("chat.guid") else { return nil }
+		// Older or merged chats can have a NULL service_name. The legacy GUID
+		// format stores the service before the first semicolon.
+		let service = row.string("chat.service_name") ?? guid.firstIndex(of: ";").map { String(guid[..<$0]) } ?? ""
+		return ConversationInfo(
 			guid: guid,
 			service: service,
-			name: name,
-			members: members,
-			previewDate: convertDBTime(fromDB: lastMessageDate),
-			previewSender: lastMessageSender,
-			previewText: lastMessageText,
-			previewSendStyle: lastMessageSendStyle,
-			previewAttachments: lastMessageAttachments
+			name: row.string("chat.display_name"),
+			members: row.string("member_list")?.components(separatedBy: ",") ?? []
 		)
 	}
-	
+
+	static func processLiteConversationRow(_ row: DatabaseRow) -> LiteConversationInfo? {
+		guard let chat = processConversationRow(row),
+			  let date = row["message.date"] as? Int64 else { return nil }
+		return LiteConversationInfo(
+			guid: chat.guid,
+			service: chat.service,
+			name: chat.name,
+			members: chat.members,
+			previewDate: convertDBTime(fromDB: date),
+			previewSender: row.integer("message.is_from_me") != 0 ? nil : row.string("handle.id"),
+			previewText: messageText(row),
+			previewSendStyle: row.string("message.expressive_send_style_id"),
+			previewAttachments: row.string("attachment_list")?.components(separatedBy: ",") ?? []
+		)
+	}
+
 	/**
 	 Converts a string array to a dictionary that maps the string value to its index
 	*/
@@ -305,63 +260,31 @@ class DatabaseConverter {
 	 - Throws: SQL-related errors
 	 */
 	static func fetchAttachments(ofMessage messageID: Int64, withChecksum: Bool, ofDB db: Connection) throws -> [AttachmentInfo] {
-		var fields = [
-			"attachment.ROWID",
-			"attachment.guid",
-			"attachment.filename",
-			"attachment.transfer_name",
-			"attachment.mime_type",
-			"attachment.total_bytes"
-		]
-		if #available(macOS 10.12, *) {
-			fields.append("attachment.hide_attachment")
-		}
-		
 		let stmt = try db.prepare("""
-		  SELECT \(fields.map { "\($0) AS \"\($0)\"" }.joined(separator: ", "))
-		  FROM message_attachment_join
-		  JOIN attachment ON message_attachment_join.attachment_id = attachment.ROWID
-		  WHERE message_attachment_join.message_id = ?
-		  """, messageID)
-		
-		let indices = makeColumnIndexDict(stmt.columnNames)
-		let attachments = stmt.compactMap { row -> AttachmentInfo? in
-			//Ignore hidden attachments
-			if #available(macOS 10.12, *), row[indices["attachment.hide_attachment"]!] as! Int64 != 0 {
-				return nil
-			}
-			
-			//Ignore attachments with no transfer name
-			guard row[indices["attachment.transfer_name"]!] != nil else {
-				return nil
-			}
-			
-			let guid = row[indices["attachment.guid"]!] as! String
-			let name = row[indices["attachment.transfer_name"]!] as! String
-			let type = row[indices["attachment.mime_type"]!] as! String?
-			let size = row[indices["attachment.total_bytes"]!] as! Int64
-			let url = (row[indices["attachment.filename"]!] as? String).map { createURL(dbPath: $0) }
-			let checksum: Data?
-			if withChecksum, let url = url {
-				checksum = md5HashFile(url: url)
-			} else {
-				checksum = nil
-			}
-			let row = row[indices["attachment.ROWID"]!] as! Int64
-			
+			SELECT attachment.ROWID AS id, attachment.guid, attachment.filename,
+				attachment.transfer_name, attachment.mime_type, attachment.total_bytes
+			FROM message_attachment_join
+			JOIN attachment ON message_attachment_join.attachment_id = attachment.ROWID
+			WHERE message_attachment_join.message_id = ? AND COALESCE(attachment.hide_attachment, 0) = 0
+			ORDER BY attachment.ROWID
+			""", messageID)
+
+		return try stmt.compactMapRows { row in
+			guard let guid = row.string("guid"),
+				  let name = row.string("transfer_name"), !name.isEmpty else { return nil }
+			let url = row.string("filename").flatMap { $0.isEmpty ? nil : createURL(dbPath: $0) }
 			return AttachmentInfo(
-					guid: guid,
-					name: name,
-					type: type,
-					size: size,
-					checksum: checksum,
-					sort: row,
-					localURL: url
+				guid: guid,
+				name: name,
+				type: row.string("mime_type"),
+				size: row.integer("total_bytes"),
+				checksum: withChecksum ? url.flatMap { md5HashFile(url: $0) } : nil,
+				sort: row.integer("id"),
+				localURL: url
 			)
 		}
-		return attachments
 	}
-	
+
 	struct StickerData {
 		let type: String
 		let guid: String
@@ -377,32 +300,22 @@ class DatabaseConverter {
 	 - Throws: SQL-related errors
 	 */
 	static func fetchStickerData(ofMessage messageID: Int64, ofDB db: Connection) throws -> StickerData? {
-		let stmt: Statement
-		stmt = try db.prepare("""
-                                  SELECT attachment.guid AS "attachment.guid", attachment.filename AS "attachment.filename", attachment.mime_type AS "attachment.mime_type"
-                                  FROM message_attachment_join
-                                  JOIN attachment ON message_attachment_join.attachment_id = attachment.ROWID
-                                  WHERE message_attachment_join.message_id = ?
-                                  LIMIT 1
-                                  """, messageID)
-		let indices = makeColumnIndexDict(stmt.columnNames)
-		guard let row = stmt.next(),
-			  let filePath = row[indices["attachment.filename"]!] as? String,
+		let stmt = try db.prepare("""
+			SELECT attachment.guid, attachment.filename, attachment.mime_type
+			FROM message_attachment_join
+			JOIN attachment ON message_attachment_join.attachment_id = attachment.ROWID
+			WHERE message_attachment_join.message_id = ?
+			LIMIT 1
+			""", messageID)
+		guard let row = try stmt.failableNext(),
+			  let guid = row[0] as? String,
+			  let filePath = row[1] as? String, !filePath.isEmpty,
+			  let type = row[2] as? String,
 			  var fileData = try? Data(contentsOf: createURL(dbPath: filePath)),
-			  let fileDataCompressed = compressData(&fileData) else {
-			return nil
-		}
-		
-		let fileType = row[indices["attachment.mime_type"]!] as! String
-		let fileGUID = row[indices["attachment.guid"]!] as! String
-		
-		return StickerData(
-				type: fileType,
-				guid: fileGUID,
-				data: fileDataCompressed
-		)
+			  let compressed = compressData(&fileData) else { return nil }
+		return StickerData(type: type, guid: guid, data: compressed)
 	}
-	
+
 	//MARK: Map Codes
 	
 	/**
@@ -445,38 +358,26 @@ class DatabaseConverter {
 	
 	//MARK: Helpers
 	
-	///Parses an attributed body string and cleans it
-	static func parseAttributedBody(_ body: SQLite.Blob?, withLogID logID: String? = nil) -> String? {
-		//Skip if the body is nil
-		guard let body = body else {
-			return nil
-		}
-		
-		//Create an unarchiver
-		guard let unarchiver = NSUnarchiver(forReadingWith: Data.fromDatatypeValue(body)) else {
-			LogManager.log("Failed to create unarchiver for message \(logID ?? "unknown")", level: .notice)
-			return nil
-		}
-		
-		//Retrieve the archive contents
-		var decodedObject: Any?
-		do {
-			try ObjC.catchException {
-				decodedObject = unarchiver.decodeObject()
+	private static func messageText(_ row: DatabaseRow) -> String? {
+		// The two columns are populated independently. Both thread and preview
+		// queries should fall back to text if an archive is absent or unreadable.
+		if let body = row["message.attributedBody"] as? SQLite.Blob, !body.bytes.isEmpty {
+			// Messages stores legacy, non-keyed NSArchiver streams. Keep both
+			// initialization and decoding within the Objective-C exception boundary.
+			var text: String?
+			do {
+				try ObjC.catchException {
+					let decoder = NSUnarchiver(forReadingWith: Data(body.bytes))
+					text = (decoder?.decodeObject() as? NSAttributedString)?.string
+				}
+				if let text = text { return cleanMessageText(text) }
+			} catch {
+				// An unknown attribute class can prevent decoding an otherwise valid message.
 			}
-		} catch {
-			LogManager.log("Encountered an exception while decoding object for message \(logID ?? "unknown"): \(error)", level: .notice)
-			return nil
 		}
-		
-		guard let attributedString = decodedObject as? NSAttributedString else {
-			LogManager.log("Failed to decode object for message \(logID ?? "unknown")", level: .notice)
-			return nil
-		}
-		
-		return cleanMessageText(attributedString.string)
+		return cleanMessageText(row.string("message.text"))
 	}
-	
+
 	///Cleans a message string found in the database
 	static func cleanMessageText(_ message: String?) -> String? {
 		//Skip if the message is nil
@@ -494,7 +395,7 @@ class DatabaseConverter {
 	}
 	
 	/**
-	 Creats a URL from a filename path found in the database
+	 Creates a URL from a filename path found in the database
 	 */
 	static func createURL(dbPath: String) -> URL {
 		URL(fileURLWithPath: NSString(string: dbPath).expandingTildeInPath)

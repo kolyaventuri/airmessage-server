@@ -9,6 +9,24 @@ import Foundation
 import AppKit
 
 class OnboardingViewController: NSViewController {
+	@IBOutlet private weak var connectButton: NSButton!
+	@IBOutlet private weak var manualButton: NSButton!
+	@IBOutlet private weak var introLabel: NSTextField!
+
+	override func viewDidLoad() {
+		super.viewDidLoad()
+		if ConnectConfiguration.current == nil {
+			connectButton.removeFromSuperview()
+			manualButton.keyEquivalent = "\r"
+			introLabel.stringValue = NSLocalizedString("message.intro.direct", comment: "")
+			NSLayoutConstraint.activate([
+				manualButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+				manualButton.topAnchor.constraint(equalTo: introLabel.bottomAnchor, constant: 16),
+				manualButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -20)
+			])
+		}
+	}
+
     //Keep in memory for older versions of OS X
     private static var onboardingWindowController: NSWindowController!
     
@@ -35,6 +53,7 @@ class OnboardingViewController: NSViewController {
 	}
 	
 	override func shouldPerformSegue(withIdentifier identifier: NSStoryboardSegue.Identifier, sender: Any?) -> Bool {
+		if identifier == "AccountConnect" { return ConnectConfiguration.current != nil }
 		if identifier == "PasswordEntry" {
 			//Make sure Keychain is initialized
 			do {
@@ -85,9 +104,6 @@ class OnboardingViewController: NSViewController {
 		} else if segue.identifier == "AccountConnect" {
 			let accountConnect = segue.destinationController as! AccountConnectViewController
 			accountConnect.onAccountConfirm = { [weak self] userID, emailAddress in
-				//Dismiss the connect view
-				accountConnect.dismiss(self)
-				
 				//Save the user ID and email address
 				PreferencesManager.shared.connectUserID = userID
 				PreferencesManager.shared.connectEmailAddress = emailAddress
@@ -103,14 +119,11 @@ class OnboardingViewController: NSViewController {
 					//Connect to the database
 					do {
 						try DatabaseManager.shared.start()
+						updateFaceTimeIntegration()
 					} catch {
 						LogManager.log("Failed to start database: \(error)", level: .notice)
 						ConnectionManager.shared.stop()
-					}
-					
-					//Start listening for FaceTime calls
-					if FaceTimeHelper.isSupported && PreferencesManager.shared.faceTimeIntegration {
-						FaceTimeHelper.startIncomingCallTimer()
+						NotificationNames.postUpdateUIState(.errorDatabase)
 					}
 				} else {
 					//Disconnect and let the user resolve the error

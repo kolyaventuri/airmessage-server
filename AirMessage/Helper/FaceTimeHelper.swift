@@ -8,74 +8,54 @@
 import Foundation
 import Sentry
 
-class FaceTimeHelper {
-	private static let intervalPollIncomingCall: TimeInterval = 1
-	private static let intervalPollAcceptEntry: TimeInterval = 0.5
-	
-	private static let incomingCallTimerQueue = DispatchQueue(label: Bundle.main.bundleIdentifier! + ".facetime.incominglistener", qos: .utility)
-	private static var incomingCallTimer: DispatchSourceTimer? = nil
-	private static let lastIncomingCaller = AtomicValue<String?>(initialValue: nil)
-	
-	private static let outgoingCallTimerQueue = DispatchQueue(label: Bundle.main.bundleIdentifier! + ".facetime.outgoinglistener", qos: .utility)
-	private static var outgoingCallTimer: DispatchSourceTimer? = nil
-	private static let outgoingCallTimerRunning = AtomicBool(initialValue: false)
-	private static var outgoingCallListenerArray: [(InitiateCallResult) -> Void] = []
-	private static let outgoingCallListenerArrayLock = ReadWriteLock() //Cannot be locked before locking incomingCallTimer
-	
-	private static let acceptEntryTimerQueue = DispatchQueue(label: Bundle.main.bundleIdentifier! + ".facetime.outgoinglistener", qos: .utility)
-	private static var acceptEntryTimer: DispatchSourceTimer? = nil
-	private static let acceptEntryTimerRunning = AtomicBool(initialValue: false)
-	private static var acceptEntryListenerArray: [(Error?) -> Void] = []
-	private static let acceptEntryListenerArrayLock = ReadWriteLock() //Cannot be locked before locking incomingCallTimer
-	
-	private init() {
-		
+// FaceTime UI scripting and timer state are confined to the main queue.
+enum FaceTimeHelper {
+	private static var incomingCallTimer: DispatchSourceTimer?
+	private static var outgoingCallTimer: DispatchSourceTimer?
+	private static var acceptEntryTimer: DispatchSourceTimer?
+	private static var outgoingCallListeners: [(InitiateCallResult) -> Void] = []
+	private static var acceptEntryListeners: [(Error?) -> Void] = []
+	private(set) static var currentIncomingCaller: String?
+
+	static var isSupported: Bool {
+		// The FaceTime scripts rely on localized UI labels.
+		["en", "fr", "ja"].contains(Locale.current.languageCode ?? "")
 	}
-	
-	///Gets if FaceTime bridge is supported on this computer
-	static var isSupported: Bool = {
-		if #available(macOS 12.0, *) {
-			//Make sure we're using a supported language, as some UI automation features are language-dependant
-			guard let languageCode = Locale.current.languageCode else {
-				return false
-			}
-			return ["en", "fr", "ja"].contains(languageCode)
-		} else {
-			//Not available on older versions of macOS
-			return false
-		}
-	}()
-	
-	///Gets if FaceTime bridge is running
-	static var isRunning: Bool { incomingCallTimer != nil }
-	
-	///Gets the current incoming caller, or nil if there is none
-	static var currentIncomingCaller: String? { lastIncomingCaller.value }
-	
-	///Starts the timer that listens for incoming calls
-	static func startIncomingCallTimer() {
-		//Make sure we're not already running a timer
-		guard incomingCallTimer == nil else { return }
-		
-		//Start a new timer
-		let timer = DispatchSource.makeTimerSource(queue: incomingCallTimerQueue)
-		timer.schedule(deadline: .now(), repeating: intervalPollIncomingCall)
-		timer.setEventHandler(handler: runIncomingCallListener)
+
+	static var isRunning: Bool { runOnMain { incomingCallTimer != nil } }
+
+	private static func poll(every interval: TimeInterval, action: @escaping () -> Void) -> DispatchSourceTimer {
+		let timer = DispatchSource.makeTimerSource(queue: .main)
+		timer.schedule(deadline: .now(), repeating: interval)
+		timer.setEventHandler(handler: action)
 		timer.resume()
-		incomingCallTimer = timer
-		
-		LogManager.log("Started listening for FaceTime calls", level: .info)
+		return timer
 	}
-	
-	///Stops the timer that listens for incoming calls
-	static func stopIncomingCallTimer() {
-		if let timer = incomingCallTimer {
-			timer.cancel()
-			LogManager.log("Stopped listening for FaceTime calls", level: .info)
-		}
+
+	static func startIncomingCallTimer() {
+		assertDispatchQueue(.main)
+		guard incomingCallTimer == nil else { return }
+		incomingCallTimer = poll(every: 1, action: runIncomingCallListener)
+	}
+
+	static func stop() {
+		assertDispatchQueue(.main)
+		incomingCallTimer?.cancel()
 		incomingCallTimer = nil
+		currentIncomingCaller = nil
+		cancelCallTimers()
 	}
-	
+
+	static func cancelCallTimers() {
+		assertDispatchQueue(.main)
+		outgoingCallTimer?.cancel()
+		outgoingCallTimer = nil
+		outgoingCallListeners.removeAll()
+		acceptEntryTimer?.cancel()
+		acceptEntryTimer = nil
+		acceptEntryListeners.removeAll()
+	}
+
 	private static func runIncomingCallListener() {
 		//Check for incoming calls
 		let incomingCaller: String?
@@ -91,21 +71,9 @@ class FaceTimeHelper {
 			return
 		}
 		
-		guard lastIncomingCaller.with({ value in
-			//Ignore if the caller hasn't changed since we last checked
-			guard value != incomingCaller else { return false }
-			
-			//Update the last incoming caller
-			value = incomingCaller
-			return true
-		}) else { return }
-		
-		if let incomingCaller = incomingCaller {
-			LogManager.log("Detected new incoming FaceTime caller: \(incomingCaller)", level: .info)
-		} else {
-			LogManager.log("No new incoming FaceTime caller", level: .info)
-		}
-		
+		guard incomingCaller != currentIncomingCaller else { return }
+		currentIncomingCaller = incomingCaller
+
 		//Notify clients
 		ConnectionManager.shared.send(faceTimeCaller: incomingCaller)
 		ConnectionManager.shared.sendPushNotification(faceTimeCaller: incomingCaller)
@@ -117,74 +85,33 @@ class FaceTimeHelper {
 		case error(Error)
 	}
 	
-	///Waits for the recipient to accept or reject the active outgoing call. The timer and all listeners are cleaned up after the call is handled.
 	static func waitInitiatedCall(onResult listener: @escaping (InitiateCallResult) -> Void) {
-		outgoingCallTimerRunning.with { value in
-			//Add the listener
-			outgoingCallListenerArrayLock.withWriteLock {
-				outgoingCallListenerArray.append(listener)
-			}
-			
-			//Ignore if we're already running
-			guard !value else { return }
-			
-			//Set the value to running
-			value = true
-			
-			//Start the timer
-			let timer = DispatchSource.makeTimerSource(queue: outgoingCallTimerQueue)
-			timer.schedule(deadline: .now(), repeating: intervalPollIncomingCall)
-			timer.setEventHandler(handler: runOutgoingCallListener)
-			timer.resume()
-			outgoingCallTimer = timer
+		assertDispatchQueue(.main)
+		guard isRunning else { return }
+		outgoingCallListeners.append(listener)
+		if outgoingCallTimer == nil {
+			outgoingCallTimer = poll(every: 1, action: runOutgoingCallListener)
 		}
 	}
-	
-	///Waits for a user to ask to enter the call, and lets them in
+
 	static func waitAcceptEntry(onResult listener: @escaping (Error?) -> Void) {
-		acceptEntryTimerRunning.with { value in
-			//Add the listener
-			acceptEntryListenerArrayLock.withWriteLock {
-				acceptEntryListenerArray.append(listener)
-			}
-			
-			//Ignore if we're already running
-			guard !value else { return }
-			
-			//Set the value to running
-			value = true
-			
-			//Start the timer
-			let timer = DispatchSource.makeTimerSource(queue: acceptEntryTimerQueue)
-			timer.schedule(deadline: .now(), repeating: intervalPollAcceptEntry)
-			timer.setEventHandler(handler: runAcceptEntryListener)
-			timer.resume()
-			acceptEntryTimer = timer
+		assertDispatchQueue(.main)
+		guard isRunning else { return }
+		acceptEntryListeners.append(listener)
+		if acceptEntryTimer == nil {
+			acceptEntryTimer = poll(every: 0.5, action: runAcceptEntryListener)
 		}
 	}
-	
+
 	private static func runOutgoingCallListener() {
 		func cancelAndNotify(result: InitiateCallResult) {
-			outgoingCallTimerRunning.with { value in
-				outgoingCallListenerArrayLock.withWriteLock {
-					//Call the listeners
-					for listener in outgoingCallListenerArray {
-						listener(result)
-					}
-					
-					//Clear the array
-					outgoingCallListenerArray.removeAll()
-				}
-				
-				//Set the timer flag as not running
-				value = false
-				outgoingCallTimer!.cancel()
-				
-				//Cancel and invalidate the timer
-				outgoingCallTimer = nil
-			}
+			outgoingCallTimer?.cancel()
+			outgoingCallTimer = nil
+			let listeners = outgoingCallListeners
+			outgoingCallListeners.removeAll()
+			listeners.forEach { $0(result) }
 		}
-		
+
 		//Check the status of the outgoing call
 		let status: AppleScriptBridge.OutgoingCallStatus
 		do {
@@ -222,26 +149,13 @@ class FaceTimeHelper {
 	
 	private static func runAcceptEntryListener() {
 		func cancelAndNotify(error: Error?) {
-			acceptEntryTimerRunning.with { value in
-				acceptEntryListenerArrayLock.withWriteLock {
-					//Call the listeners
-					for listener in acceptEntryListenerArray {
-						listener(error)
-					}
-					
-					//Clear the array
-					acceptEntryListenerArray.removeAll()
-				}
-				
-				//Set the timer flag as not running
-				value = false
-				acceptEntryTimer!.cancel()
-				
-				//Cancel and invalidate the timer
-				acceptEntryTimer = nil
-			}
+			acceptEntryTimer?.cancel()
+			acceptEntryTimer = nil
+			let listeners = acceptEntryListeners
+			acceptEntryListeners.removeAll()
+			listeners.forEach { $0(error) }
 		}
-		
+
 		let accepted: Bool
 		do {
 			accepted = try AppleScriptBridge.shared.acceptFaceTimeEntry()

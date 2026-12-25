@@ -1,3 +1,1 @@
-tell application "System Events"
-	key code 57 --Shift
-end tell
+tell application "System Events" to get UI elements enabled

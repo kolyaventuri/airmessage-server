@@ -7,8 +7,10 @@ on main(addressList)
 	--Wait for FaceTime to initialize
 	tell application "System Events"
 		tell process "FaceTime"
+			set windowDeadline to (current date) + 10
 			set windowReady to false
 			repeat while not windowReady
+				if (current date) > windowDeadline then error "FaceTime window timed out"
 				if exists window 1 then
 					repeat with buttonEl in buttons of window 1
 						try
@@ -39,18 +41,23 @@ on main(addressList)
 			
 			--Enter the addresses
 			repeat with address in addressList
+				if not frontmost or not (focused of inputField) then error "FaceTime lost focus"
 				keystroke address
+				if not frontmost or not (focused of inputField) then error "FaceTime lost focus"
 				keystroke return
 			end repeat
 			
 			--Wait for the request to go through
+			set actionDeadline to (current date) + 10
 			repeat
+				if (current date) > actionDeadline then error "FaceTime action timed out"
 				if (exists of radio group 1 of createSheet) and (enabled of radio group 1 of createSheet) then
 					--Click the create button and join the call
 					set buttonCreate to radio button 1 of radio group 1 of createSheet
 					
 					# FaceTime button will disable while it queries contacts, so wait for it to enable again, then click it until the sheet disappears
 					repeat while exists createSheet
+						if (current date) > actionDeadline then error "FaceTime sheet timed out"
 						if enabled of buttonCreate then
 							click buttonCreate
 						end if

@@ -7,223 +7,117 @@
 
 import Foundation
 
-/**
- A structure for packing and unpacking data across AirMessage clients
- */
+/// Encodes and decodes AirMessage's length-prefixed payloads and collections.
 struct AirPacker {
-	private(set) var data: Data
-	private var currentIndex = 0
-	
-	// MARK: - Initialize
-	
-	init() {
-		data = Data()
-	}
-	
-	init(capacity: Int) {
-		data = Data(capacity: capacity)
-	}
-	
-	init(from source: Data) {
-		data = source
-	}
-	
-	mutating func reset() {
-		data = Data()
-	}
-	
-	mutating func reset(capacity: Int) {
-		data = Data(capacity: capacity)
-	}
-	
-	// MARK: - Write
-	
-	private mutating func appendPrimitive<T>(_ value: T) {
-		withUnsafeBytes(of: value) { ptr in
-			data.append(contentsOf: ptr)
-		}
+	private var buffer: BytePacker
+	var data: Data { buffer.data }
+
+	init(capacity: Int = 0) {
+		buffer = BytePacker(capacity: capacity)
 	}
 
-	mutating func pack(bool value: Bool) {
-		data.append(value ? 1 : 0)
+	init(from source: Data) {
+		buffer = BytePacker(from: source)
 	}
-	
-	mutating func pack(byte value: Int8) {
-		appendPrimitive(value.bigEndian)
+
+	mutating func reset(capacity: Int = 0) {
+		buffer.reset(capacity: capacity)
 	}
-	
-	mutating func pack(short value: Int16) {
-		appendPrimitive(value.bigEndian)
-	}
-	
-	mutating func pack(int value: Int32) {
-		appendPrimitive(value.bigEndian)
-	}
-	
-	mutating func pack(long value: Int64) {
-		appendPrimitive(value.bigEndian)
-	}
-	
+
+	// MARK: - Write
+
+	mutating func pack(bool value: Bool) { buffer.pack(bool: value) }
+	mutating func pack(byte value: Int8) { buffer.pack(byte: value) }
+	mutating func pack(short value: Int16) { buffer.pack(short: value) }
+	mutating func pack(int value: Int32) { buffer.pack(int: value) }
+	mutating func pack(long value: Int64) { buffer.pack(long: value) }
+
 	mutating func pack(payload value: Data) {
 		pack(int: Int32(value.count))
-		data.append(value)
+		buffer.pack(data: value)
 	}
-	
+
 	mutating func pack(optionalPayload value: Data?) {
-		if let value = value {
-			pack(bool: true)
-			pack(payload: value)
-		} else {
-			pack(bool: false)
-		}
+		pack(bool: value != nil)
+		if let value = value { pack(payload: value) }
 	}
-	
+
 	mutating func pack(string value: String) {
-		pack(payload: value.data(using: .utf8)!)
+		pack(payload: Data(value.utf8))
 	}
-	
+
 	mutating func pack(optionalString value: String?) {
-		if let value = value {
-			pack(bool: true)
-			pack(string: value)
-		} else {
-			pack(bool: false)
-		}
+		pack(bool: value != nil)
+		if let value = value { pack(string: value) }
 	}
-	
+
 	mutating func pack(arrayHeader value: Int32) {
 		pack(int: value)
 	}
-	
+
 	mutating func pack(stringArray value: [String]) {
 		pack(arrayHeader: Int32(value.count))
 		for item in value {
 			pack(string: item)
 		}
 	}
-	
+
 	mutating func pack(packableArray value: [Packable]) {
 		pack(arrayHeader: Int32(value.count))
 		for item in value {
 			item.pack(to: &self)
 		}
 	}
-	
+
 	// MARK: - Read
-	
-	/**
-	 Deserializes the data into the primitive at offset
-	 */
-	private func deserializePrimitive<T>(fromByteOffset offset: Int, as type: T.Type) -> T {
-		return data.subdata(in: offset..<offset + MemoryLayout<T>.size)
-			.withUnsafeBytes { $0.load(as: type) }
-	}
-	
-	mutating func unpackBool() throws -> Bool {
-		guard currentIndex + MemoryLayout<Bool>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = data[currentIndex]
-		currentIndex += 1
-		return value != 0
-	}
-	
-	mutating func unpackByte() throws -> Int8 {
-		guard currentIndex + MemoryLayout<Int8>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = deserializePrimitive(fromByteOffset: currentIndex, as: Int8.self)
-		currentIndex += MemoryLayout<Int8>.size
-		return Int8(bigEndian: value)
-	}
-	
-	mutating func unpackShort() throws -> Int16 {
-		guard currentIndex + MemoryLayout<Int16>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = deserializePrimitive(fromByteOffset: currentIndex, as: Int16.self)
-		currentIndex += MemoryLayout<Int16>.size
-		return Int16(bigEndian: value)
-	}
-	
-	mutating func unpackInt() throws -> Int32 {
-		guard currentIndex + MemoryLayout<Int32>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = deserializePrimitive(fromByteOffset: currentIndex, as: Int32.self)
-		currentIndex += MemoryLayout<Int32>.size
-		return Int32(bigEndian: value)
-	}
-	
-	mutating func unpackLong() throws -> Int64 {
-		guard currentIndex + MemoryLayout<Int64>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = deserializePrimitive(fromByteOffset: currentIndex, as: Int64.self)
-		currentIndex += MemoryLayout<Int64>.size
-		return Int64(bigEndian: value)
-	}
-	
+
+	mutating func unpackBool() throws -> Bool { try buffer.unpackBool() }
+	mutating func unpackByte() throws -> Int8 { try buffer.unpackByte() }
+	mutating func unpackShort() throws -> Int16 { try buffer.unpackShort() }
+	mutating func unpackInt() throws -> Int32 { try buffer.unpackInt() }
+	mutating func unpackLong() throws -> Int64 { try buffer.unpackLong() }
+
 	mutating func unpackPayload() throws -> Data {
 		let length = Int(try unpackInt())
-		
-		//Protect against large allocations
-		guard length < CommConst.maxPacketAllocation else {
-			throw PackingError.allocationError
-		}
-		
-		guard currentIndex + length - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let payload = data.subdata(in: currentIndex..<currentIndex + length)
-		currentIndex += length
-		return payload
+		return try buffer.unpackData(length: length)
 	}
-	
+
 	mutating func unpackOptionalPayload() throws -> Data? {
-		if try unpackBool() {
-			return try unpackPayload()
-		} else {
-			return nil
-		}
+		try unpackBool() ? unpackPayload() : nil
 	}
-	
+
 	mutating func unpackString() throws -> String {
-		if let string = String(data: try unpackPayload(), encoding: .utf8) {
-			return string
-		} else {
+		guard let string = String(data: try unpackPayload(), encoding: .utf8) else {
 			throw PackingError.encodingError
 		}
+		return string
 	}
-	
+
 	mutating func unpackOptionalString() throws -> String? {
-		if try unpackBool() {
-			return try unpackString()
-		} else {
-			return nil
-		}
+		try unpackBool() ? unpackString() : nil
 	}
-	
+
 	mutating func unpackArrayHeader() throws -> Int32 {
-		return try unpackInt()
+		let count = try unpackInt()
+		guard count >= 0 else { throw PackingError.rangeError }
+		guard count < CommConst.maxPacketAllocation else { throw PackingError.allocationError }
+		return count
 	}
-	
+
 	mutating func unpackStringArray() throws -> [String] {
-		let count = try unpackArrayHeader()
+		let count = Int(try unpackArrayHeader())
+		// Check both the array allocation and the minimum bytes on the wire before map reserves space.
+		guard count < CommConst.maxPacketAllocation / MemoryLayout<String>.stride else {
+			throw PackingError.allocationError
+		}
+		guard count <= buffer.remaining / MemoryLayout<Int32>.size else {
+			throw PackingError.rangeError
+		}
 		return try (0..<count).map { _ in try unpackString() }
 	}
-	
-	/**
-	 Moves the current index backwards for the memory size of type
-	 */
-	mutating func backtrack<T>(size type: T.Type) {
-		currentIndex -= MemoryLayout<T>.size
+
+	mutating func backtrack<T>(size type: T.Type) throws {
+		try buffer.backtrack(size: type)
 	}
 }
 

@@ -15,6 +15,7 @@ class PreferencesViewController: NSViewController {
 	@IBOutlet weak var groupPort: NSStackView!
 	@IBOutlet weak var inputPort: NSTextField!
 	
+	@IBOutlet weak var groupUpdates: NSStackView!
 	@IBOutlet weak var checkboxAutoUpdate: NSButton!
 	@IBOutlet weak var checkboxBetaUpdate: NSButton!
 	
@@ -63,6 +64,8 @@ class PreferencesViewController: NSViewController {
 		
 		checkboxBetaUpdate.state = PreferencesManager.shared.betaUpdates ? .on : .off
 		
+		groupUpdates.isHidden = !UpdateHelper.isConfigured
+
 		if FaceTimeHelper.isSupported {
 			checkboxFaceTime.state = PreferencesManager.shared.faceTimeIntegration ? .on : .off
 			isShowingFaceTime = true
@@ -73,6 +76,7 @@ class PreferencesViewController: NSViewController {
 		
 		//Update "sign out" button text
 		if PreferencesManager.shared.accountType == .direct {
+			buttonSignOut.isHidden = ConnectConfiguration.current == nil
 			buttonSignOut.title = NSLocalizedString("action.switch_to_account", comment: "")
 			labelSignOut.stringValue = NSLocalizedString("message.preference.account_manual", comment: "")
 		} else if PreferencesManager.shared.accountType == .connect {
@@ -150,18 +154,11 @@ class PreferencesViewController: NSViewController {
 			//Save change to disk
 			PreferencesManager.shared.faceTimeIntegration = faceTimeIntegration
 			
-			//Start or stop the FaceTime manager (as long as we're in a position where it could be running)
-			if originalFaceTime != faceTimeIntegration &&
-				!(NSApplication.shared.delegate as! AppDelegate).isSetupMode &&
-				AppleScriptBridge.shared.checkPermissionsAutomation() {
-				if faceTimeIntegration {
-					FaceTimeHelper.startIncomingCallTimer()
-				} else {
-					FaceTimeHelper.stopIncomingCallTimer()
-				}
+			if originalFaceTime != faceTimeIntegration {
+				updateFaceTimeIntegration()
 			}
 		}
-		
+
 		//Close window
 		view.window!.close()
 	}
@@ -247,7 +244,7 @@ class PreferencesViewController: NSViewController {
 	}
 }
 
-private class PortFormatter: NumberFormatter {
+private final class PortFormatter: NumberFormatter, @unchecked Sendable {
 	override func isPartialStringValid(_ partialString: String, newEditingString newString: AutoreleasingUnsafeMutablePointer<Optional<NSString>>?, errorDescription error: AutoreleasingUnsafeMutablePointer<Optional<NSString>>?) -> Bool {
 		if partialString.isEmpty || //Allow empty string
 				(Int(partialString) != nil && partialString.count <= 5) {

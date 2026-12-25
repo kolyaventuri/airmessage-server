@@ -6,6 +6,8 @@ import Foundation
 
 class ClientConnection {
 	let id: Int32
+	// File descriptors and relay identifiers can be reused while an old upload expires.
+	let sessionID = UUID()
 	
 	//Overridable by subclasses
 	var readableID: String { String(id) }

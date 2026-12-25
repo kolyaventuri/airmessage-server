@@ -13,7 +13,7 @@ class DatabaseManager {
 	public static let shared = DatabaseManager()
 	
 	//Constants
-	private static let databaseLocation = NSHomeDirectory() + "/Library/Messages/chat.db"
+	private static let databaseLocation = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Messages/chat.db")
 	
 	//Dispatch queues
 	private let queueScanner = DispatchQueue(label: Bundle.main.bundleIdentifier! + ".database.scanner", qos: .utility)
@@ -22,8 +22,8 @@ class DatabaseManager {
 	private var timerScanner: DispatchSourceTimer?
 	
 	//Database state
-	private let initTime: Int64 //Time initialized in DB time
-	private var dbConnection: Connection?
+	private let connection = AtomicValue<Connection?>(initialValue: nil)
+	private var dbConnection: Connection? { connection.value }
 	
 	//Query state
 	private let _lastScannedMessageID = AtomicValue<Int64?>(initialValue: nil)
@@ -36,8 +36,13 @@ class DatabaseManager {
 	}
 	private var messageStateDict: [Int64: MessageTrackingState] = [:] //chat ID: message state
 	
-	private init() {
-		initTime = getDBTime()
+	/// Opens a read-only connection without starting the live scanner.
+	func openDatabase(at url: URL) throws {
+		let db = try Connection(url.path, readonly: true)
+		// Preparing the primary query catches unreadable or incompatible databases
+		// before advertising a running server. No messages need to be fetched.
+		_ = try fetchMessages(using: db)
+		connection.value = db
 	}
 	
 	deinit {
@@ -46,8 +51,8 @@ class DatabaseManager {
 	}
 	
 	func start() throws {
-		//Connect to the database
-		dbConnection = try Connection(DatabaseManager.databaseLocation, readonly: true)
+		guard timerScanner == nil else { return }
+		try openDatabase(at: DatabaseManager.databaseLocation)
 		
 		//Start the scanner timer
 		let timer = DispatchSource.makeTimerSource(queue: queueScanner)
@@ -61,7 +66,7 @@ class DatabaseManager {
 	
 	func stop() {
 		//Disconnect from the database
-		dbConnection = nil
+		connection.value = nil
 		
 		//Stop the scanner timer
 		timerScanner?.cancel()
@@ -87,45 +92,28 @@ class DatabaseManager {
 				//Query the value from the database
 				//If no value is returned, the table is empty, and 0 is used
 				//because the first actual ID is always 1
-				let id = (try dbConnection.scalar("SELECT MAX(ROWID) from message") as! Int64?) ?? 0
+				let id = (try dbConnection.scalar("SELECT MAX(ROWID) from message") as? Int64) ?? 0
 				
 				lastMessageID = id
 				_lastScannedMessageID.value = id
 			}
 			
 			//Build the WHERE clause and fetch messages
-			let whereClause = "message.ROWID > \(lastMessageID)"
-			let stmt = try fetchMessages(using: dbConnection, where: whereClause)
-			let indices = DatabaseConverter.makeColumnIndexDict(stmt.columnNames)
-			let rows = try stmt.map { row -> (id: Int64, messageRow: DatabaseMessageRow?) in
-				//Get the row ID
-				let rowID = row[indices["message.ROWID"]!] as! Int64
-				
-				//Process the message row
-				let messageRow = try DatabaseConverter.processMessageRow(row, withIndices: indices, ofDB: dbConnection)
-				
-				return (rowID, messageRow)
+			let stmt = try fetchMessages(using: dbConnection, where: "message.ROWID > ?", bindings: [lastMessageID])
+			var updatedMessageID: Int64?
+			let rows: [DatabaseMessageRow] = try stmt.compactMapRows { row in
+				updatedMessageID = row["message.ROWID"] as? Int64
+				return try DatabaseConverter.processMessageRow(row, ofDB: dbConnection)
 			}
-			
-			//Collect new additions
-			let (conversationItems, looseModifiers) = DatabaseConverter.groupMessageRows(rows.map { $0.messageRow }).destructured
-			
-			//Update the latest message ID
-			let updatedMessageID: Int64?
-			if rows.isEmpty {
-				updatedMessageID = nil
-			} else {
-				let maxID = rows.reduce(Int64.min) { lastID, row in
-					max(lastID, row.id)
-				}
-				
-				_lastScannedMessageID.value = maxID
-				updatedMessageID = maxID
-			}
-			
-			//Check for updated message states
+			let (conversationItems, looseModifiers) = DatabaseConverter.groupMessageRows(rows).destructured
+
+			// Only advance after all queries succeeded so transient SQLite errors
+			// cannot make the scanner skip a batch.
 			let messageStateUpdates = try updateMessageStates()
-			
+			if let id = updatedMessageID {
+				_lastScannedMessageID.value = id
+			}
+
 			//Send message updates
 			if !conversationItems.isEmpty {
 				ConnectionManager.shared.send(messageUpdate: conversationItems)
@@ -179,18 +167,18 @@ class DatabaseManager {
 		var resultArray: [ActivityStatusModifierInfo] = []
 		
 		//Get the most recent outgoing message for each conversation
-		let template = try! String(contentsOf: Bundle.main.url(forResource: "QueryOutgoingMessages", withExtension: "sql", subdirectory: "SQL")!)
+		let template = try loadQuery("QueryOutgoingMessages")
 		let query = String(format: template, "") //Don't add any special WHERE clauses
 		let stmt = try dbConnection.prepare(query)
 		let indices = DatabaseConverter.makeColumnIndexDict(stmt.columnNames)
 		
 		//Keep track of chats that don't show up in our query, so we can remove them from our tracking dict
 		var untrackedChats: Set<Int64> = Set(messageStateDict.keys)
-		for row in stmt {
-			//Read the row data
-			let chatID = row[indices["chat.ROWID"]!] as! Int64
-			let messageID = row[indices["message.ROWID"]!] as! Int64
-			let modifier = DatabaseConverter.processActivityStatusRow(row, withIndices: indices)
+		while let values = try stmt.failableNext() {
+			let row = DatabaseRow(values: values, indices: indices)
+			guard let chatID = row["chat.ROWID"] as? Int64,
+				  let messageID = row["message.ROWID"] as? Int64,
+				  let modifier = DatabaseConverter.processActivityStatusRow(row) else { continue }
 			
 			//Remove this chat from the untracked chats
 			untrackedChats.remove(chatID)
@@ -228,65 +216,23 @@ class DatabaseManager {
 	
 	//MARK: Fetch
 	
-	/**
-	 Fetches a standard set of fields for messages
-	 - Parameters:
-	   - db: The connection to query
-	   - queryWhere: A statement to be appended to the WHERE clause
-	 - Returns: The executed statement
-	 - Throws: SQL execution errors
-	 */
-	private func fetchMessages(using db: Connection, where queryWhere: String? = nil, sort querySort: String? = nil, limit queryLimit: Int? = nil, bindings queryBindings: [Binding?] = []) throws -> Statement {
-		var rows: [String] = [
-			"message.ROWID",
-			"message.guid",
-			"message.date",
-			"message.item_type",
-			"message.group_action_type",
-			"message.attributedBody",
-			"message.subject",
-			"message.error",
-			"message.date_read",
-			"message.is_from_me",
-			"message.group_title",
-			"message.is_sent",
-			"message.is_read",
-			"message.is_delivered",
-			
-			"sender_handle.id",
-			"other_handle.id",
-			
-			"chat.guid"
-		]
-		
-		if #available(macOS 10.12, *) {
-			rows += [
-				"message.expressive_send_style_id",
-				"message.associated_message_guid",
-				"message.associated_message_type",
-				"message.associated_message_range_location"
-			]
+	private func loadQuery(_ name: String) throws -> String {
+		guard let url = Bundle.main.url(forResource: name, withExtension: "sql", subdirectory: "SQL") else {
+			throw CocoaError(.fileNoSuchFile)
 		}
-		
-		var extraClauses: [String] = []
-		if let queryWhere = queryWhere {
-			extraClauses.append("WHERE \(queryWhere)")
-		}
-		if let querySort = querySort {
-			extraClauses.append("ORDER BY \(querySort)")
-		}
-		if let queryLimit = queryLimit {
-			extraClauses.append("LIMIT \(queryLimit)")
-		}
-		
-		let template = try! String(contentsOf: Bundle.main.url(forResource: "QueryMessageChatHandle", withExtension: "sql", subdirectory: "SQL")!)
-		let query = String(format: template,
-						   rows.map { "\($0) AS \"\($0)\"" }.joined(separator: ", "),
-						   extraClauses.joined(separator: " ")
-		)
-		return try db.prepare(query, queryBindings)
+		return try String(contentsOf: url, encoding: .utf8)
 	}
-	
+
+	// Apply modifiers in insertion order unless building a backwards-paginated thread.
+	private func fetchMessages(using db: Connection, where predicate: String? = nil, descending: Bool = false, bindings: [Binding?] = []) throws -> Statement {
+		var query = try loadQuery("QueryMessageChatHandle")
+		if let predicate = predicate {
+			query += " WHERE \(predicate)"
+		}
+		query += descending ? " ORDER BY message.ROWID DESC" : " ORDER BY message.ROWID ASC"
+		return try db.prepare(query, bindings)
+	}
+
 	//MARK: Requests
 	
 	/**
@@ -300,9 +246,8 @@ class DatabaseManager {
 		let timeUpper = convertDBTime(fromUNIX: timeUpperUNIX)
 		
 		let stmt = try fetchMessages(using: dbConnection, where: "message.date > ? AND message.date < ?", bindings: [timeLower, timeUpper])
-		let indices = DatabaseConverter.makeColumnIndexDict(stmt.columnNames)
-		let rows = try stmt.map { row in
-			try DatabaseConverter.processMessageRow(row, withIndices: indices, ofDB: dbConnection)
+		let rows = try stmt.compactMapRows { row in
+			try DatabaseConverter.processMessageRow(row, ofDB: dbConnection)
 		}
 		return DatabaseConverter.groupMessageRows(rows)
 	}
@@ -314,9 +259,8 @@ class DatabaseManager {
 		guard let dbConnection = dbConnection else { throw DatabaseDisconnectedError() }
 		
 		let stmt = try fetchMessages(using: dbConnection, where: "message.ROWID > ?", bindings: [idLower])
-		let indices = DatabaseConverter.makeColumnIndexDict(stmt.columnNames)
-		let rows = try stmt.map { row in
-			try DatabaseConverter.processMessageRow(row, withIndices: indices, ofDB: dbConnection)
+		let rows = try stmt.compactMapRows { row in
+			try DatabaseConverter.processMessageRow(row, ofDB: dbConnection)
 		}
 		return DatabaseConverter.groupMessageRows(rows)
 	}
@@ -330,14 +274,10 @@ class DatabaseManager {
 		//Convert the time to database time
 		let timeLower = convertDBTime(fromUNIX: timeLowerUNIX)
 		
-		let template = try! String(contentsOf: Bundle.main.url(forResource: "QueryOutgoingMessages", withExtension: "sql", subdirectory: "SQL")!)
-		let query = String(format: template, "AND (message.date_delivered > \(timeLower) OR message.date_read > \(timeLower))")
-		let stmt = try dbConnection.prepare(query)
-		let indices = DatabaseConverter.makeColumnIndexDict(stmt.columnNames)
-		
-		return stmt.map { row in
-			DatabaseConverter.processActivityStatusRow(row, withIndices: indices)
-		}
+		let template = try loadQuery("QueryOutgoingMessages")
+		let query = String(format: template, "AND (message.date_delivered > ? OR message.date_read > ?)")
+		let stmt = try dbConnection.prepare(query, timeLower, timeLower)
+		return try stmt.compactMapRows(DatabaseConverter.processActivityStatusRow)
 	}
 	
 	struct AttachmentFile {
@@ -355,43 +295,27 @@ class DatabaseManager {
 		//Run the query
 		let stmt = try dbConnection.prepare("SELECT filename, mime_type, transfer_name FROM attachment WHERE guid = ? LIMIT 1", guid)
 		
-		//Return nil if there are no results
-		guard let row = stmt.next() else {
-			return nil
-		}
-		
-		//Read the query result
-		let path = row[0] as! String?
-		let type = row[1] as! String?
-		let name = row[2] as! String
-		
-		//Return nil if there is no file path
-		guard let path = path else {
-			return nil
-		}
-		
-		//Return the file
-		return AttachmentFile(url: DatabaseConverter.createURL(dbPath: path), type: type, name: name)
+		guard let row = try stmt.failableNext(),
+			  let path = row[0] as? String, !path.isEmpty,
+			  let name = row[2] as? String, !name.isEmpty else { return nil }
+		return AttachmentFile(url: DatabaseConverter.createURL(dbPath: path), type: row[1] as? String, name: name)
 	}
-	
+
 	/**
 	 Fetches an array of conversations from their GUID, returning an array of mixed available and unavailable conversations
 	 */
 	public func fetchBaseConversations(in guidArray: [String]) throws -> [BaseConversationInfo] {
 		guard let dbConnection = dbConnection else { throw DatabaseDisconnectedError() }
 		
-		let query = try! String(contentsOf: Bundle.main.url(forResource: "QuerySpecificChatDetails", withExtension: "sql", subdirectory: "SQL")!)
+		let query = try loadQuery("QuerySpecificChatDetails")
 		
 		//Update the query to take as many parameters as we have
 		let queryParameterTemplate = Array(repeating: "?", count: guidArray.count).joined(separator: ", ")
 		let queryMultipleParams = query.replacingOccurrences(of: "?", with: queryParameterTemplate)
 		
 		let stmt = try dbConnection.prepare(queryMultipleParams, guidArray)
-		let indices = DatabaseConverter.makeColumnIndexDict(stmt.columnNames)
-		
-		//Fetch available conversations and map them to ConverationInfos
-		let availableArray = stmt.map { DatabaseConverter.processConversationRow($0, withIndices: indices) }
-		
+		let availableArray = try stmt.compactMapRows(DatabaseConverter.processConversationRow)
+
 		//Fill in conversations that weren't found in the database as UnavailableConversationInfos
 		let unavailableArray = guidArray.filter { guid in
 			!availableArray.contains { availableConversation in
@@ -412,15 +336,13 @@ class DatabaseManager {
 		if let timeLowerUNIX = timeLowerUNIX {
 			let timeLower = convertDBTime(fromUNIX: timeLowerUNIX)
 			
-			let query = try! String(contentsOf: Bundle.main.url(forResource: "QueryAllChatDetailsSince", withExtension: "sql", subdirectory: "SQL")!)
+			let query = try loadQuery("QueryAllChatDetailsSince")
 			stmt = try dbConnection.prepare(query, timeLower)
 		} else {
-			let query = try! String(contentsOf: Bundle.main.url(forResource: "QueryAllChatDetails", withExtension: "sql", subdirectory: "SQL")!)
+			let query = try loadQuery("QueryAllChatDetails")
 			stmt = try dbConnection.prepare(query)
 		}
-		let indices = DatabaseConverter.makeColumnIndexDict(stmt.columnNames)
-		
-		return stmt.map { DatabaseConverter.processConversationRow($0, withIndices: indices) }
+		return try stmt.compactMapRows(DatabaseConverter.processConversationRow)
 	}
 	
 	/**
@@ -432,9 +354,9 @@ class DatabaseManager {
 		if let timeLowerUNIX = timeLowerUNIX {
 			let timeLower = convertDBTime(fromUNIX: timeLowerUNIX)
 			
-			return try dbConnection.scalar("SELECT count(*) FROM message WHERE message.date > ?", timeLower) as! Int64
+			return try dbConnection.scalar("SELECT count(*) FROM message WHERE message.date > ?", timeLower) as? Int64 ?? 0
 		} else {
-			return try dbConnection.scalar("SELECT count(*) FROM message") as! Int64
+			return try dbConnection.scalar("SELECT count(*) FROM message") as? Int64 ?? 0
 		}
 	}
 	
@@ -488,7 +410,8 @@ class DatabaseManager {
 		private let databaseManager: DatabaseManager
 		private let stmt: Statement
 		private let indices: [String: Int]
-		
+		private var finished = false
+
 		init(databaseManager: DatabaseManager, stmt: Statement) {
 			self.databaseManager = databaseManager
 			self.stmt = stmt
@@ -496,34 +419,22 @@ class DatabaseManager {
 		}
 		
 		func next() -> FailableDatabaseMessageRow? {
-			//Get the next message row
-			let row: [Binding?]?
-			do {
-				row = try stmt.failableNext()
-			} catch {
-				//Finish iteration if an error occurred
-				LogManager.log("Encountered an error while lazily iterating over messages: \(error)", level: .notice)
-				return nil
-			}
-			
-			//No more rows, finish the iterator
-			guard let row = row else { return nil }
-			
-			//Make sure we're still connected to the database
+			guard !finished else { return nil }
 			guard let db = databaseManager.dbConnection else {
+				finished = true
 				return .deallocError
 			}
-			
-			//Fetch the row
-			let message: DatabaseMessageRow?
 			do {
-				message = try DatabaseConverter.processMessageRow(row, withIndices: indices, ofDB: db)
+				guard let values = try stmt.failableNext() else {
+					finished = true
+					return nil
+				}
+				let row = DatabaseRow(values: values, indices: indices)
+				return .row(try DatabaseConverter.processMessageRow(row, ofDB: db))
 			} catch {
+				finished = true
 				return .sqlError(error)
 			}
-			
-			//Return the row
-			return .row(message)
 		}
 	}
 	
@@ -533,19 +444,9 @@ class DatabaseManager {
 	public func fetchLiteConversations() throws -> [LiteConversationInfo] {
 		guard let dbConnection = dbConnection else { throw DatabaseDisconnectedError() }
 		
-		let extraRows: [String]
-		if #available(macOS 10.12, *) {
-			extraRows = ["message.expressive_send_style_id"]
-		} else {
-			extraRows = []
-		}
-		
-		let template = try! String(contentsOf: Bundle.main.url(forResource: "QueryAllChatSummary", withExtension: "sql", subdirectory: "SQL")!)
-		let query = String(format: template, extraRows.isEmpty ? "" : ", " + extraRows.map { "\($0) AS \"\($0)\"" }.joined(separator: ", "))
+		let query = try loadQuery("QueryAllChatSummary")
 		let stmt = try dbConnection.prepare(query)
-		let indices = DatabaseConverter.makeColumnIndexDict(stmt.columnNames)
-		
-		return stmt.map { row in DatabaseConverter.processLiteConversationRow(row, withIndices: indices) }
+		return try stmt.compactMapRows(DatabaseConverter.processLiteConversationRow)
 	}
 	
 	/**
@@ -567,7 +468,7 @@ class DatabaseManager {
 		let stmt = try fetchMessages(
 			using: dbConnection,
 			where: fetchWhere,
-			sort: "message.ROWID DESC",
+			descending: true,
 			bindings: fetchBindings
 		)
 		let indices = DatabaseConverter.makeColumnIndexDict(stmt.columnNames)
@@ -594,7 +495,7 @@ class DatabaseManager {
 			}
 			
 			//Process the message row
-			let messageRow = try DatabaseConverter.processMessageRow(row, withIndices: indices, ofDB: dbConnection)
+			let messageRow = try DatabaseConverter.processMessageRow(DatabaseRow(values: row, indices: indices), ofDB: dbConnection)
 			guard let messageRow = messageRow else { continue }
 			
 			switch messageRow {
@@ -602,7 +503,7 @@ class DatabaseManager {
 					if var message = conversationItem as? MessageInfo {
 						//Apply any modifiers
 						if let modifierArray = isolatedModifierDict[message.guid] {
-							for modifier in modifierArray {
+							for modifier in modifierArray.reversed() {
 								switch modifier {
 									case let tapback as TapbackModifierInfo:
 										message.tapbacks.append(tapback)
@@ -622,7 +523,7 @@ class DatabaseManager {
 					}
 				case .modifier(let modifier):
 					//Record the modifier for later reference
-					isolatedModifierDict[modifier.messageGUID] = (isolatedModifierDict[modifier.messageGUID] ?? []) + [modifier]
+					isolatedModifierDict[modifier.messageGUID, default: []].append(modifier)
 			}
 		}
 		

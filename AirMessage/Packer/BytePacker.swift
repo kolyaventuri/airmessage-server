@@ -7,155 +7,67 @@
 
 import Foundation
 
-/**
- A structure for packing and unpacking raw data, similar to ByteBuffer
- */
+/// Reads and writes big-endian primitives and raw bytes.
 struct BytePacker {
 	private(set) var data: Data
 	private(set) var currentIndex = 0
-	public var count: Int { data.count }
-	public var remaining: Int { data.count - currentIndex }
-	
-	// MARK: - Initialize
-	
-	init() {
-		data = Data()
-	}
-	
-	init(capacity: Int) {
+	var count: Int { data.count }
+	var remaining: Int { count - currentIndex }
+
+	init(capacity: Int = 0) {
 		data = Data(capacity: capacity)
 	}
-	
+
 	init(from source: Data) {
 		data = source
 	}
-	
-	mutating func reset() {
-		data = Data()
-	}
-	
-	mutating func reset(capacity: Int) {
-		data = Data(capacity: capacity)
-	}
-	
-	// MARK: - Write
-	
-	private mutating func appendPrimitive<T>(_ value: T) {
-		withUnsafeBytes(of: value) { ptr in
-			data.append(contentsOf: ptr)
-		}
+
+	mutating func reset(capacity: Int = 0) {
+		self = BytePacker(capacity: capacity)
 	}
 
-	mutating func pack(bool value: Bool) {
-		data.append(value ? 1 : 0)
+	// MARK: - Write
+
+	private mutating func appendInteger<T: FixedWidthInteger>(_ value: T) {
+		withUnsafeBytes(of: value.bigEndian) { data.append(contentsOf: $0) }
 	}
-	
-	mutating func pack(byte value: Int8) {
-		appendPrimitive(value.bigEndian)
-	}
-	
-	mutating func pack(short value: Int16) {
-		appendPrimitive(value.bigEndian)
-	}
-	
-	mutating func pack(int value: Int32) {
-		appendPrimitive(value.bigEndian)
-	}
-	
-	mutating func pack(long value: Int64) {
-		appendPrimitive(value.bigEndian)
-	}
-	
-	mutating func pack(data value: Data) {
-		data.append(value)
-	}
-	
+
+	mutating func pack(bool value: Bool) { data.append(value ? 1 : 0) }
+	mutating func pack(byte value: Int8) { appendInteger(value) }
+	mutating func pack(short value: Int16) { appendInteger(value) }
+	mutating func pack(int value: Int32) { appendInteger(value) }
+	mutating func pack(long value: Int64) { appendInteger(value) }
+	mutating func pack(data value: Data) { data.append(value) }
+
 	// MARK: - Read
-	
-	/**
-	 Deserializes the data into the primitive at offset
-	 */
-	private func deserializePrimitive<T>(fromByteOffset offset: Int, as type: T.Type) -> T {
-		return data.subdata(in: offset..<offset + MemoryLayout<T>.size)
-			.withUnsafeBytes { $0.load(as: type) }
+
+	/// The cursor is a byte offset from the start of this buffer, even for a Data slice.
+	private mutating func unpackInteger<T: FixedWidthInteger>(_ type: T.Type) throws -> T {
+		guard MemoryLayout<T>.size <= remaining else { throw PackingError.rangeError }
+		let value = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: currentIndex, as: type) }
+		currentIndex += MemoryLayout<T>.size
+		return T(bigEndian: value)
 	}
-	
-	mutating func unpackBool() throws -> Bool {
-		guard currentIndex + MemoryLayout<Bool>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = data[currentIndex]
-		currentIndex += 1
-		return value != 0
-	}
-	
-	mutating func unpackByte() throws -> Int8 {
-		guard currentIndex + MemoryLayout<Int8>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = deserializePrimitive(fromByteOffset: currentIndex, as: Int8.self)
-		currentIndex += MemoryLayout<Int8>.size
-		return Int8(bigEndian: value)
-	}
-	
-	mutating func unpackShort() throws -> Int16 {
-		guard currentIndex + MemoryLayout<Int16>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = deserializePrimitive(fromByteOffset: currentIndex, as: Int16.self)
-		currentIndex += MemoryLayout<Int16>.size
-		return Int16(bigEndian: value)
-	}
-	
-	mutating func unpackInt() throws -> Int32 {
-		guard currentIndex + MemoryLayout<Int32>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = deserializePrimitive(fromByteOffset: currentIndex, as: Int32.self)
-		currentIndex += MemoryLayout<Int32>.size
-		return Int32(bigEndian: value)
-	}
-	
-	mutating func unpackLong() throws -> Int64 {
-		guard currentIndex + MemoryLayout<Int64>.size - 1 < data.count else {
-			throw PackingError.rangeError
-		}
-		
-		let value = deserializePrimitive(fromByteOffset: currentIndex, as: Int64.self)
-		currentIndex += MemoryLayout<Int64>.size
-		return Int64(bigEndian: value)
-	}
-	
+
+	mutating func unpackBool() throws -> Bool { try unpackByte() != 0 }
+	mutating func unpackByte() throws -> Int8 { try unpackInteger(Int8.self) }
+	mutating func unpackShort() throws -> Int16 { try unpackInteger(Int16.self) }
+	mutating func unpackInt() throws -> Int32 { try unpackInteger(Int32.self) }
+	mutating func unpackLong() throws -> Int64 { try unpackInteger(Int64.self) }
+
 	mutating func unpackData(length: Int? = nil) throws -> Data {
-		if let length = length {
-			//Unpack data of length
-			guard currentIndex + length - 1 < data.count else {
-				throw PackingError.rangeError
-			}
-			
-			let payload = data.subdata(in: currentIndex..<currentIndex + length)
-			currentIndex += length
-			return payload
-		} else {
-			//Unpack until the end
-			guard currentIndex < data.count else {
-				throw PackingError.rangeError
-			}
-			
-			let payload = data.subdata(in: currentIndex..<data.count)
-			currentIndex = data.count
-			return payload
-		}
+		let size = length ?? remaining
+		guard size >= 0, length != nil || size > 0 else { throw PackingError.rangeError }
+		guard size < CommConst.maxPacketAllocation else { throw PackingError.allocationError }
+		guard size <= remaining else { throw PackingError.rangeError }
+
+		let start = data.startIndex + currentIndex
+		currentIndex += size
+		return data.subdata(in: start..<start + size)
 	}
-	
-	/**
-	 Moves the current index backwards for the memory size of type
-	 */
-	mutating func backtrack<T>(size type: T.Type) {
+
+	mutating func backtrack<T>(size type: T.Type) throws {
+		guard currentIndex >= MemoryLayout<T>.size else { throw PackingError.rangeError }
 		currentIndex -= MemoryLayout<T>.size
 	}
 }

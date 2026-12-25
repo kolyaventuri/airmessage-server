@@ -5,10 +5,8 @@ tell application "System Events"
 		repeat with groupEl in groups of list 1 of list 1 of scroll area 2 of window 1
 			try
 				if (exists attribute "AXIdentifier" of groupEl) and (value of attribute "AXIdentifier" of groupEl = "InCallControlsPendingParticipantCell") then
-					repeat while exists button 2 of groupEl
-						--Accept the user
-						click button 2 of groupEl
-					end repeat
+					--Only accept the pending participant identified above.
+					click button 2 of groupEl
 					return true
 				end if
 			end try

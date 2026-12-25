@@ -1,5 +1,5 @@
 //
-//  AppDelegate.swift
+//  DataProxyTCP.swift
 //  AirMessage
 //
 //  Created by Cole Feuer on 2021-11-12.
@@ -19,22 +19,47 @@ class DataProxyTCP: DataProxy {
 	let connectionsLock = ReadWriteLock()
 	
 	private let serverPort: Int
+	private let bindAddress: in_addr
 	
 	private let connectionQueue = DispatchQueue(label: Bundle.main.bundleIdentifier! + ".proxy.tcp.connection", qos: .utility, attributes: .concurrent) //Long-running operations for connections
 	private let writeQueue = DispatchQueue(label: Bundle.main.bundleIdentifier! + ".proxy.tcp.write", qos: .utility) //Write requests
 	
-	private var serverRunning = false
-	private var serverSocketHandle: FileHandle?
+	// Only the main queue owns the listener and accepts new connections.
+	// The source retains its descriptor until cancellation completes.
+	private var listener: DispatchSourceRead?
+	private var restartRequested = false
 	
-	init(port: Int) {
+	init(port: Int, bindAddress: in_addr = in_addr(s_addr: INADDR_ANY)) {
 		serverPort = port
+		self.bindAddress = bindAddress
+	}
+
+	/// Includes the port selected by the OS when the requested port is zero.
+	var boundPort: UInt16? {
+		assertDispatchQueue(.main)
+		guard let listener = listener, !listener.isCancelled else { return nil }
+		var address = sockaddr_in()
+		var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+		let result = withUnsafeMutablePointer(to: &address) { pointer in
+			pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+				getsockname(Int32(listener.handle), $0, &size)
+			}
+		}
+		return result == 0 ? UInt16(bigEndian: address.sin_port) : nil
 	}
 	
 	func startServer() {
 		assertDispatchQueue(DispatchQueue.main)
 		
-		//Ignore if the server is already running
-		guard !serverRunning else { return }
+		if let listener = listener {
+			// Wait for the old port to be released before a same-port restart.
+			if listener.isCancelled { restartRequested = true }
+			return
+		}
+		guard let port = UInt16(exactly: serverPort) else {
+			delegate?.dataProxy(self, didStopWithState: .errorTCPPort, isRecoverable: false)
+			return
+		}
 		
 		//Create the socket
 		let socketHandle: FileHandle
@@ -59,11 +84,21 @@ class DataProxyTCP: DataProxy {
 			return
 		}
 		
+		// Accept must never block the main queue, even if the peer goes away
+		// between a readiness notification and the accept call.
+		let flags = fcntl(socketHandle.fileDescriptor, F_GETFL)
+		guard flags != -1, fcntl(socketHandle.fileDescriptor, F_SETFL, flags | O_NONBLOCK) != -1 else {
+			LogManager.log("Failed to configure listener: \(errno)", level: .error)
+			delegate?.dataProxy(self, didStopWithState: .errorTCPPort, isRecoverable: false)
+			return
+		}
+
 		//Bind the socket
 		var address = sockaddr_in()
+		address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
 		address.sin_family = sa_family_t(AF_INET)
-		address.sin_addr.s_addr = INADDR_ANY
-		address.sin_port = in_port_t(UInt16(serverPort).bigEndian)
+		address.sin_addr = bindAddress
+		address.sin_port = port.bigEndian
 		let bindResult = withUnsafePointer(to: &address) { ptr in
 			ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { ptr in
 				bind(socketHandle.fileDescriptor, ptr, socklen_t(MemoryLayout<sockaddr_in>.size))
@@ -85,131 +120,100 @@ class DataProxyTCP: DataProxy {
 			return
 		}
 		
-		//Start accepting clients on a background thread
-		connectionQueue.async { [weak self] in
-			while true {
-				var addr = sockaddr()
-				var addrLen: socklen_t = socklen_t(MemoryLayout<sockaddr_in>.size)
-				let clientFD = accept(socketHandle.fileDescriptor, &addr, &addrLen)
-				guard clientFD != -1 else {
-					guard let self = self else { return }
-					
-					if self.serverRunning {
-						//If the user hasn't stopped the server, report the error
-						LogManager.log("Failed to accept new client: \(errno)", level: .notice)
-						self.delegate?.dataProxy(self, didStopWithState: .errorTCPInternal, isRecoverable: false)
-					}
-					return
-				}
-				
-				//Configure the socket to not raise SIGPIPE
-				var opt: Int32 = 1
-				let setOptResult = setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &opt, socklen_t(MemoryLayout.size(ofValue: opt)))
-				guard setOptResult == 0 else {
-					LogManager.log("Failed to set client socket opt: \(errno)", level: .error)
-					
-					if let self = self, self.serverRunning {
-						self.delegate?.dataProxy(self, didStopWithState: .errorTCPInternal, isRecoverable: false)
-					}
-					return
-				}
-				
-				//Get the client address
-				let clientAddress: String
-				switch Int32(addr.sa_family) {
-					case AF_INET:
-						var addrIPV4 = unsafeBitCast(addr, to: sockaddr_in.self)
-						
-						let resultPtr = UnsafeMutablePointer<CChar>.allocate(capacity: Int(INET_ADDRSTRLEN))
-						defer { resultPtr.deallocate() }
-						
-						inet_ntop(AF_INET, &(addrIPV4.sin_addr), resultPtr, socklen_t(INET_ADDRSTRLEN))
-						
-						clientAddress = String(cString: resultPtr)
-						
-						break
-					case AF_INET6:
-						var addrIPV6 = unsafeBitCast(addr, to: sockaddr_in6.self)
-						
-						let resultPtr = UnsafeMutablePointer<CChar>.allocate(capacity: Int(INET6_ADDRSTRLEN))
-						defer { resultPtr.deallocate() }
-						
-						inet_ntop(AF_INET, &(addrIPV6.sin6_addr), resultPtr, socklen_t(INET6_ADDRSTRLEN))
-						
-						clientAddress = String(cString: resultPtr)
-						
-						break
-					default:
-						LogManager.log("Client connected with unknown address family \(addr.sa_family)", level: .error)
-						
-						guard let self = self else { return }
-						self.delegate?.dataProxy(self, didStopWithState: .errorTCPInternal, isRecoverable: false)
-						return
-				}
-				
-				//Add the client to the list
-				guard let self = self else { break }
-				let (connectionCount, client, isClientNew) = self.connectionsLock.withWriteLock { () -> (Int, ClientConnectionTCP, Bool) in
-					if let existingClient = self.connectionsMap[clientFD] {
-						//Reset the existing client
-						existingClient.reset()
-						
-						return (self.connectionsMap.count, existingClient, false)
-					} else {
-						//Create a new client
-						let fileHandle = FileHandle(fileDescriptor: clientFD, closeOnDealloc: true)
-						let newClient = ClientConnectionTCP(id: clientFD, handle: fileHandle, address: clientAddress, delegate: self)
-						self.connectionsMap[clientFD] = newClient
-						
-						return (self.connectionsMap.count, newClient, true)
-					}
-				}
-				
-				if isClientNew {
-					LogManager.log("Client connected from \(clientAddress)", level: .info)
-					
-					//Start the client process
-					client.start(on: self.connectionQueue)
-				} else {
-					LogManager.log("Client reconnected from \(clientAddress)", level: .info)
-				}
-				
-				//Notify the delegate
-				self.delegate?.dataProxy(self, didConnectClient: client, totalCount: connectionCount)
+		let source = DispatchSource.makeReadSource(fileDescriptor: socketHandle.fileDescriptor, queue: .main)
+		listener = source
+		source.setEventHandler { [weak self] in
+			guard let self = self, self.listener?.isCancelled == false else { return }
+			self.acceptClient(on: socketHandle.fileDescriptor)
+		}
+		source.setCancelHandler { [weak self] in
+			// libdispatch must finish using this descriptor before it can be reused.
+			try? socketHandle.close()
+			guard let self = self else { return }
+			self.listener = nil
+			if self.restartRequested {
+				self.restartRequested = false
+				self.startServer()
 			}
 		}
-		
-		serverSocketHandle = socketHandle
-		serverRunning = true
+		source.resume()
 		delegate?.dataProxyDidStart(self)
 	}
-	
+
+	private func acceptClient(on socket: Int32) {
+		var address = sockaddr_in()
+		var addressSize = socklen_t(MemoryLayout<sockaddr_in>.size)
+		let descriptor = withUnsafeMutablePointer(to: &address) { pointer in
+			pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+				accept(socket, $0, &addressSize)
+			}
+		}
+		guard descriptor != -1 else {
+			let error = errno
+			if error == EAGAIN || error == EWOULDBLOCK || error == EINTR || error == ECONNABORTED { return }
+			LogManager.log("Failed to accept new client: \(error)", level: .notice)
+			stopServer(state: .errorTCPInternal)
+			return
+		}
+
+		// Take ownership immediately so any setup failure closes just this client.
+		let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+		var opt: Int32 = 1
+		let flags = fcntl(descriptor, F_GETFL)
+		guard flags != -1, fcntl(descriptor, F_SETFL, flags & ~O_NONBLOCK) != -1,
+			  setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &opt, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+			LogManager.log("Failed to configure client socket: \(errno)", level: .error)
+			return
+		}
+
+		var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+		guard address.sin_family == sa_family_t(AF_INET),
+			  inet_ntop(AF_INET, &address.sin_addr, &buffer, socklen_t(INET_ADDRSTRLEN)) != nil else {
+			LogManager.log("Failed to read IPv4 client address", level: .error)
+			return
+		}
+		let clientAddress = buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+		let client = ClientConnectionTCP(id: descriptor, handle: handle, address: clientAddress, delegate: self)
+		let count = connectionsLock.withWriteLock {
+			// A reused descriptor represents a new peer with fresh registration.
+			connectionsMap[descriptor] = client
+			return connectionsMap.count
+		}
+		LogManager.log("Client connected from \(clientAddress)", level: .info)
+		// Enable writes for the greeting, but don't let the reader race setup
+		// of the client's handshake state and timeout in the delegate.
+		let reader = DispatchQueue(label: "AirMessage.direct.reader", attributes: .initiallyInactive, target: connectionQueue)
+		client.start(on: reader)
+		delegate?.dataProxy(self, didConnectClient: client, totalCount: count)
+		reader.activate()
+	}
+
 	func stopServer() {
-		assertDispatchQueue(DispatchQueue.main)
-		
-		//Ignore if the server isn't running
-		guard serverRunning else { return }
-		serverRunning = false
-		
-		//Disconnect clients
-		for client in connections {
-			(client as! ClientConnectionTCP).stop()
+		stopServer(state: .stopped)
+	}
+
+	private func stopServer(state: ServerState) {
+		assertDispatchQueue(.main)
+		restartRequested = false
+		guard let listener = listener, !listener.isCancelled else { return }
+		listener.cancel()
+
+		// stop() invalidates the client and can call back into this proxy.
+		let clients = connectionsLock.withReadLock { Array(connectionsMap.values) }
+		for client in clients {
+			client.stop()
 		}
 		NotificationNames.postUpdateConnectionCount(0)
-		
-		//Close the file handle
-		try? serverSocketHandle?.closeCompat()
-		serverSocketHandle = nil
-		
-		//Notify the delegate
-		delegate?.dataProxy(self, didStopWithState: .stopped, isRecoverable: false)
+		delegate?.dataProxy(self, didStopWithState: state, isRecoverable: false)
 	}
-	
+
 	deinit {
-		//Ensure the server proxy isn't running when we go out of scope
-		assert(!serverRunning, "DataProxyTCP was deinitialized while active")
+		listener?.cancel()
+		for client in connectionsMap.values {
+			client.stop()
+		}
 	}
-	
+
 	func send(message data: Data, to client: ClientConnection?, encrypt: Bool, onSent: (() -> ())?) {
 		writeQueue.async { [weak self] in
 			//Encrypting the data
@@ -277,18 +281,23 @@ extension DataProxyTCP: ClientConnectionTCPDelegate {
 			decryptedData = data
 		}
 		
-		//Call the delegate
+		guard client.isConnected.value, connectionsLock.withReadLock({ connectionsMap[client.id] === client }) else { return }
 		delegate.dataProxy(self, didReceive: decryptedData, from: client, wasEncrypted: isEncrypted)
 	}
 	
 	func clientConnectionTCPDidInvalidate(_ client: ClientConnectionTCP) {
-		//Remove the client from the list
-		let connectionCount = connectionsLock.withWriteLock { () -> Int in
-			connectionsMap[client.id] = nil
-			return connections.count
+		// Closing an old peer can race with a new accept on the same descriptor.
+		// Serialize delegate notifications with accepts and ignore stale callbacks.
+		runOnMainAsync { [weak self] in
+			guard let self = self else { return }
+			let count = self.connectionsLock.withWriteLock { () -> Int? in
+				guard self.connectionsMap[client.id] === client else { return nil }
+				self.connectionsMap[client.id] = nil
+				return self.connectionsMap.count
+			}
+			if let count = count {
+				self.delegate?.dataProxy(self, didDisconnectClient: client, totalCount: count)
+			}
 		}
-		
-		//Call the delegate
-		delegate?.dataProxy(self, didDisconnectClient: client, totalCount: connectionCount)
 	}
 }

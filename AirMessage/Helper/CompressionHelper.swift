@@ -7,12 +7,20 @@ import Zlib
 
 private let minChunkSize = 1024
 
+private func validateChunkSize(_ chunkSize: Int?) throws {
+	if let size = chunkSize, !(1..<CommConst.maxPacketAllocation).contains(size) {
+		throw CompressionError.invalidChunkSize
+	}
+}
+
 /**
  Compresses the data with zlib
  - Parameter dataIn: The data to compress
  - Returns: The compressed data, or nil if an error occurred
  */
 func compressData(_ dataIn: inout Data) -> Data? {
+	guard dataIn.count < CommConst.maxPacketAllocation else { return nil }
+
 	//Initialize zlib stream
 	var stream = z_stream()
 	let initError = zlibInitializeDeflate(&stream)
@@ -24,11 +32,12 @@ func compressData(_ dataIn: inout Data) -> Data? {
 		deflateEnd(&stream)
 	}
 	
-	//Deflate the data
-	var dataOut = Data(count: dataIn.count)
+	// The zlib wrapper and incompressible input can make the output larger than the source.
+	let capacity = deflateBound(&stream, uLong(dataIn.count))
+	var dataOut = Data(count: Int(capacity))
 	let deflateError = dataIn.withUnsafeMutableBytes { (ptrIn: UnsafeMutableRawBufferPointer) -> Int32 in
 		dataOut.withUnsafeMutableBytes { (ptrOut: UnsafeMutableRawBufferPointer) in
-			stream.next_in = ptrIn.baseAddress!.assumingMemoryBound(to: Bytef.self)
+			stream.next_in = ptrIn.baseAddress?.assumingMemoryBound(to: Bytef.self)
 			stream.avail_in = uInt(ptrIn.count)
 			
 			stream.next_out = ptrOut.baseAddress!.assumingMemoryBound(to: Bytef.self)
@@ -62,6 +71,7 @@ class CompressionPipeDeflate {
 	 though it can be set to nil to automatically determine this value
 	 */
 	init(chunkSize: Int? = nil) throws {
+		try validateChunkSize(chunkSize)
 		stream = z_stream()
 		let initError = withUnsafeMutablePointer(to: &stream) { streamPtr in
 			zlibInitializeDeflate(streamPtr)
@@ -84,9 +94,10 @@ class CompressionPipeDeflate {
 	   - isLast: Whether this is the last data block
 	 */
 	func pipe(data dataIn: inout Data, isLast: Bool) throws -> Data {
+		guard dataIn.count < CommConst.maxPacketAllocation else { throw CompressionError.invalidChunkSize }
 		return try dataIn.withUnsafeMutableBytes { (ptrIn: UnsafeMutableRawBufferPointer) in
 			//Set the input data
-			stream.next_in = ptrIn.baseAddress!.assumingMemoryBound(to: Bytef.self)
+			stream.next_in = ptrIn.baseAddress?.assumingMemoryBound(to: Bytef.self)
 			stream.avail_in = uInt(ptrIn.count)
 			
 			//Create the result data collector
@@ -116,6 +127,7 @@ class CompressionPipeDeflate {
 				
 				//Append the compressed data
 				dataReturn.append(dataOut.dropLast(Int(stream.avail_out)))
+				if deflateResult == Z_STREAM_END { break }
 			} while stream.avail_out == 0
 			
 			return dataReturn
@@ -138,6 +150,7 @@ class CompressionPipeInflate {
 	 though it can be set to nil to automatically determine this value
 	 */
 	init(chunkSize: Int? = nil) throws {
+		try validateChunkSize(chunkSize)
 		stream = z_stream()
 		let initError = zlibInitializeInflate(&stream)
 		guard initError == Z_OK else {
@@ -156,6 +169,7 @@ class CompressionPipeInflate {
 	   - dataIn: The data to compress
 	 */
 	func pipe(data dataIn: inout Data) throws -> Data {
+		guard dataIn.count < CommConst.maxPacketAllocation else { throw CompressionError.invalidChunkSize }
 		//If the stream is already finished, don't allow the input of any more data
 		guard !isFinished else {
 			throw CompressionError.streamFinished
@@ -163,7 +177,7 @@ class CompressionPipeInflate {
 		
 		return try dataIn.withUnsafeMutableBytes { (ptrIn: UnsafeMutableRawBufferPointer) in
 			//Set the input data
-			stream.next_in = ptrIn.baseAddress!.assumingMemoryBound(to: Bytef.self)
+			stream.next_in = ptrIn.baseAddress?.assumingMemoryBound(to: Bytef.self)
 			stream.avail_in = uInt(ptrIn.count)
 			
 			//Create the result data collector
@@ -196,9 +210,13 @@ class CompressionPipeInflate {
 					isFinished = true
 				}
 				
-				//Append the decompressed data
-				dataReturn.append(dataOut.dropLast(Int(stream.avail_out)))
-			} while stream.avail_out == 0
+				// Bound each decoded packet independently, so multi-packet files can still be large.
+				let decodedCount = dataOut.count - Int(stream.avail_out)
+				guard decodedCount < CommConst.maxPacketAllocation - dataReturn.count else {
+					throw CompressionError.invalidChunkSize
+				}
+				dataReturn.append(dataOut.prefix(decodedCount))
+			} while !isFinished && stream.avail_out == 0
 			
 			return dataReturn
 		}
@@ -206,6 +224,7 @@ class CompressionPipeInflate {
 }
 
 enum CompressionError: Error {
+	case invalidChunkSize
 	case zlibError(Int32)
 	case streamFinished
 }

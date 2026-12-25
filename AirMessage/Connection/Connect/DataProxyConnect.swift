@@ -5,184 +5,246 @@
 //  Created by Cole Feuer on 2021-11-23.
 //
 
+import AppKit
 import Foundation
-import NIO
-import NIOSSL
-import NIOWebSocket
-import WebSocketKit
 import Sentry
 
-class DataProxyConnect: DataProxy {
+final class DataProxyConnect: DataProxy {
 	weak var delegate: DataProxyDelegate?
-	
+
 	let name = "Connect"
 	let requiresPersistence = false
 	let supportsPushNotifications = true
 	private var connectionsMap: [Int32: ClientConnection] = [:]
 	var connections: [ClientConnection] { Array(connectionsMap.values) }
 	let connectionsLock = ReadWriteLock()
-	
+
+	// Serialize lifecycle changes, incoming frames and writes. Never block the main
+	// thread waiting for this queue, as the message handlers can call back to it.
+	private let processingQueue = DispatchQueue(label: "AirMessage.proxy.connect.processing", qos: .utility)
+	private let processingKey = DispatchSpecificKey<Bool>()
 	private let userID: String
 	private var idToken: String?
-	
-	private var webSocket: WebSocket?
+	private let session: URLSession
+	private var webSocket: URLSessionWebSocketTask?
+	private var isReady = false
 	private var handshakeTimer: DispatchSourceTimer?
-	
 	private var pingTimer: DispatchSourceTimer?
-	private static let pingFrequency: TimeInterval = 5 * 60
-	
 	private var pingResponseTimer: DispatchSourceTimer?
-	private static let pingResponseTimeout: TimeInterval = 60
-	
 	private var connectionRecoveryTimer: DispatchSourceTimer?
 	private var connectionRecoveryCount = 0
-	//The max num of attempts before capping the delay time - not before giving up
-	private static let connectionRecoveryCountMax = 8
-	
-	private let eventLoopGroup = MultiThreadedEventLoopGroup(numberOfThreads: 1)
-	private let processingQueue = DispatchQueue(label: Bundle.main.bundleIdentifier! + ".proxy.connect.processing", qos: .utility)
-	
-	private var isActive = false
-	
+
 	init(userID: String, idToken: String? = nil) {
 		self.userID = userID
 		self.idToken = idToken
+		let socketDelegate = SocketDelegate()
+		session = URLSession(configuration: .ephemeral, delegate: socketDelegate, delegateQueue: nil)
+		socketDelegate.proxy = self
+		processingQueue.setSpecific(key: processingKey, value: true)
 	}
-	
+
 	deinit {
-		//Shut down the event loop
-		try? eventLoopGroup.syncShutdownGracefully()
-		
-		//Ensure the server proxy isn't running when we go out of scope
-		assert(!isActive, "DataProxyConnect was deinitialized while active")
-		
-		//Ensure timers are cleaned up
-		assert(pingTimer == nil, "DataProxyConnect was deinitialized with an active ping timer")
-		assert(handshakeTimer == nil, "DataProxyConnect was deinitialized with an active handshake timer")
-		assert(connectionRecoveryTimer == nil, "DataProxyConnect was deinitialized with an active connection recovery timer")
+		closeSocket()
+		connectionRecoveryTimer?.cancel()
+		session.invalidateAndCancel()
 	}
-	
+
 	func startServer() {
-		assertDispatchQueue(DispatchQueue.main)
-		
-		//Ignore if we're already connecting or connected
-		guard !isActive else { return }
-		
-		//Cancel any active connection recover timers (in case the user initiated a reconnect)
-		processingQueue.sync {
-			stopConnectionRecoveryTimer()
+		assertDispatchQueue(.main)
+		processingQueue.async { [weak self] in
+			self?.connect()
 		}
-		
-		//Build the URL
-		var queryItems = [
-			URLQueryItem(name: "communications", value: String(ConnectConstants.commVer)),
-			URLQueryItem(name: "is_server", value: String(true)),
-			URLQueryItem(name: "installation_id", value: PreferencesManager.shared.installationID)
-		]
-		if let idToken = idToken {
-			queryItems.append(URLQueryItem(name: "id_token", value: idToken))
-		} else {
-			queryItems.append(URLQueryItem(name: "user_id", value: userID))
-		}
-		var components = URLComponents(string: Bundle.main.infoDictionary!["CONNECT_ENDPOINT"] as! String)!
-		components.queryItems = queryItems
-		
-		var headers = HTTPHeaders()
-		headers.add(name: "Origin", value: "app")
-		
-		//Create the WebSocket connection
-		var tlsConfiguration = TLSConfiguration.makeClientConfiguration()
-		if #available(macOS 10.13, *) {
-			
-		} else {
-			let certificates = CertificateTrust.certificateFiles.map { certificateURL in try! NIOSSLCertificate(file: certificateURL.path, format: .der) }
-			tlsConfiguration.additionalTrustRoots = [.certificates(certificates)]
-			tlsConfiguration.trustRoots = .certificates([])
-		}
-		let webSocketConfiguration = WebSocketClient.Configuration(
-			tlsConfiguration: tlsConfiguration,
-			maxFrameSize: 1024 * 1024 * 100 //100 MB
-		)
-		
-		WebSocket.connect(to: components.url!, headers: headers, configuration: webSocketConfiguration, on: eventLoopGroup, onUpgrade: { [weak self] webSocket in
-			//Report open event
-			let webSocketOK = self?.processingQueue.sync { [weak self] () -> Bool in
-				guard let self = self else { return false }
-				
-				//Ignore if the connection has been cancelled in the meantime
-				guard self.isActive else { return false }
-				
-				self.webSocket = webSocket
-				self.onWSConnect()
-				
-				return true
-			}
-			
-			//If we've decided we don't want this connection anymore, disconnect
-			//it and discard it silently
-			guard let webSocketOK = webSocketOK, webSocketOK else {
-				_ = webSocket.close()
-				return
-			}
-			
-			//Set the listeners
-			webSocket.onBinary { [weak self] _, byteBuffer in
-				self?.processingQueue.async { [weak self] in
-					self?.onWSReceive(data: Data(byteBuffer.readableBytesView))
-				}
-			}
-			webSocket.onClose.whenComplete { [weak self] result in
-				self?.processingQueue.async { [weak self] in
-					switch result {
-						case .failure(let error):
-							self?.onWSError(error: error)
-						case .success(_):
-							self?.onWSDisconnect(withCode: webSocket.closeCode ?? WebSocketErrorCode.normalClosure)
-					}
-				}
-			}
-			webSocket.onPong { [weak self] _ in
-				self?.processingQueue.async { [weak self] in
-					self?.onWSPong()
-				}
-			}
-		}).whenFailure { [weak self] error in
-			self?.processingQueue.async { [weak self] in
-				self?.onWSError(error: error)
-			}
-		}
-		
-		isActive = true
 	}
-	
+
+	private func connect() {
+		guard webSocket == nil else { return }
+		connectionRecoveryTimer?.cancel()
+		connectionRecoveryTimer = nil
+
+		guard let endpoint = ConnectConstants.endpoint,
+			  let request = ConnectConstants.request(to: endpoint, installationID: PreferencesManager.shared.installationID,
+													 userID: userID, idToken: idToken) else {
+			delegate?.dataProxy(self, didStopWithState: .errorConnBadRequest, isRecoverable: false)
+			return
+		}
+
+		let socket = session.webSocketTask(with: request)
+		socket.maximumMessageSize = 100 * 1024 * 1024
+		webSocket = socket
+		socket.resume()
+	}
+
 	func stopServer() {
-		assertDispatchQueue(DispatchQueue.main)
-		
-		//Ignore if we're not running
-		guard isActive else { return }
-		
-		processingQueue.sync {
-			//Clear connected clients
-			connectionsLock.withWriteLock {
-				connectionsMap.removeAll()
-			}
-			NotificationNames.postUpdateConnectionCount(0)
-			
-			//Socket can be nil between calls to startServer()
-			//and WebSocket.connect's result handler
-			if let socket = webSocket {
-				_ = socket.close()
-			}
-			
-			delegate?.dataProxy(self, didStopWithState: .stopped, isRecoverable: false)
+		assertDispatchQueue(.main)
+		processingQueue.async {
+			guard self.webSocket != nil || self.connectionRecoveryTimer != nil else { return }
+			self.connectionRecoveryTimer?.cancel()
+			self.connectionRecoveryTimer = nil
+			self.connectionRecoveryCount = 0
+			self.closeSocket()
+			self.delegate?.dataProxy(self, didStopWithState: .stopped, isRecoverable: false)
 		}
-		
-		isActive = false
 	}
-	
-	func send(message data: Data, to client: ClientConnection?, encrypt: Bool, onSent: (() -> ())?) {
-		guard let socket = webSocket else { return }
-		
+
+	func setRegistered() {
+		processingQueue.async { [weak self] in
+			self?.idToken = nil
+		}
+	}
+
+	// URLSession retains its delegate until invalidated. Only the proxy owns the session.
+	private final class SocketDelegate: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+		weak var proxy: DataProxyConnect?
+
+		func urlSession(_ session: URLSession, webSocketTask socket: URLSessionWebSocketTask, didOpenWithProtocol protocolName: String?) {
+			proxy?.process(socket) { $0.opened(socket) }
+		}
+
+		func urlSession(_ session: URLSession, webSocketTask socket: URLSessionWebSocketTask, didCloseWith code: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+			proxy?.process(socket) { $0.disconnected(code: code.rawValue) }
+		}
+
+		func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+			guard let socket = task as? URLSessionWebSocketTask else { return }
+			// A failed HTTP upgrade or lost network may never deliver a close frame.
+			// URL errors can contain the ID token, so report only the close code.
+			proxy?.process(socket) { $0.disconnected(code: socket.closeCode.rawValue) }
+		}
+
+		func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+						newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+			// The handshake URL contains credentials intended only for the configured relay.
+			completionHandler(nil)
+		}
+	}
+
+	// Ignore late callbacks from stopped or superseded tasks, including duplicate
+	// close notifications from the receive handler and the session delegate.
+	private func process(_ socket: URLSessionWebSocketTask, _ action: @escaping (DataProxyConnect) -> Void) {
+		processingQueue.async { [weak self] in
+			guard let self = self, self.webSocket === socket else { return }
+			action(self)
+		}
+	}
+
+	private func opened(_ socket: URLSessionWebSocketTask) {
+		LogManager.log("Connection to Connect relay opened", level: .info)
+		handshakeTimer = timer(after: ConnectConstants.handshakeTimeout) { proxy in
+			proxy.disconnected(code: 0)
+		}
+		pingTimer = timer(after: 300, repeating: .seconds(300)) { proxy in
+			proxy.ping(socket)
+		}
+		receive(from: socket)
+	}
+
+	private func receive(from socket: URLSessionWebSocketTask) {
+		socket.receive { [weak self] result in
+			self?.process(socket) { proxy in
+				switch result {
+					case .success(let message):
+						if case .data(let data) = message {
+							proxy.onWSReceive(data: data)
+						}
+						proxy.receive(from: socket)
+					case .failure:
+						proxy.disconnected(code: socket.closeCode.rawValue)
+				}
+			}
+		}
+	}
+
+	private func ping(_ socket: URLSessionWebSocketTask) {
+		pingResponseTimer = timer(after: 60) { proxy in
+			proxy.disconnected(code: 0)
+		}
+		socket.sendPing { [weak self] error in
+			self?.process(socket) { proxy in
+				proxy.pingResponseTimer?.cancel()
+				proxy.pingResponseTimer = nil
+				if error != nil {
+					proxy.disconnected(code: socket.closeCode.rawValue)
+				}
+			}
+		}
+	}
+
+	private func timer(after delay: TimeInterval, repeating interval: DispatchTimeInterval = .never,
+					   action: @escaping (DataProxyConnect) -> Void) -> DispatchSourceTimer {
+		let timer = DispatchSource.makeTimerSource(queue: processingQueue)
+		timer.schedule(deadline: .now() + delay, repeating: interval)
+		timer.setEventHandler { [weak self] in
+			guard let self = self else { return }
+			action(self)
+		}
+		timer.resume()
+		return timer
+	}
+
+	private func closeSocket() {
+		let socket = webSocket
+		webSocket = nil
+		isReady = false
+		socket?.cancel(with: .normalClosure, reason: nil)
+		handshakeTimer?.cancel()
+		handshakeTimer = nil
+		pingTimer?.cancel()
+		pingTimer = nil
+		pingResponseTimer?.cancel()
+		pingResponseTimer = nil
+		let clients = connectionsLock.withWriteLock {
+			let clients = connections
+			connectionsMap.removeAll()
+			return clients
+		}
+		for client in clients {
+			client.isConnected.value = false
+			client.cancelAllTimers()
+		}
+	}
+
+	private func disconnected(code: Int) {
+		LogManager.log("Connection to Connect relay lost (code \(code))", level: .info)
+		closeSocket()
+		let state = ConnectCloseCode.serverState(for: code)
+		let canRetry = state == .errorInternet || state == .errorExternal
+		let shouldRetry = canRetry && DispatchQueue.main.sync {
+			(NSApplication.shared.delegate as? AppDelegate)?.isSetupMode == false
+		}
+		if shouldRetry {
+			let delay = pow(2.0, Double(connectionRecoveryCount)) + Double.random(in: 0..<1)
+			connectionRecoveryCount = min(8, connectionRecoveryCount + 1)
+			connectionRecoveryTimer = timer(after: delay) { $0.connect() }
+		}
+		delegate?.dataProxy(self, didStopWithState: state, isRecoverable: shouldRetry)
+	}
+
+	// MARK: - Outgoing frames
+
+	private func sendFrame(_ data: Data, onSent: (() -> Void)? = nil) {
+		guard isReady, let socket = webSocket else { return }
+		socket.send(.data(data)) { [weak self] error in
+			self?.process(socket) { proxy in
+				if error != nil {
+					proxy.disconnected(code: socket.closeCode.rawValue)
+				} else {
+					onSent?()
+				}
+			}
+		}
+	}
+
+	func send(message data: Data, to client: ClientConnection?, encrypt: Bool, onSent: (() -> Void)?) {
+		// A single message handler can stream many attachment chunks. Submit each
+		// one directly when already on the queue, instead of buffering the whole file.
+		runOnQueueAsync(queue: processingQueue, key: processingKey) { [weak self] in
+			guard let self = self, self.isReady else { return }
+			if let client = client, self.connectionsMap[client.id] !== client { return }
+			self.sendMessage(data, to: client, encrypt: encrypt, onSent: onSent)
+		}
+	}
+
+	private func sendMessage(_ data: Data, to client: ClientConnection?, encrypt: Bool, onSent: (() -> Void)?) {
 		//Encrypting the content if requested and a password is set
 		let secureData: Data
 		let supportsEncryption = !PreferencesManager.shared.password.isEmpty
@@ -198,368 +260,80 @@ class DataProxyConnect: DataProxy {
 		} else {
 			secureData = data
 		}
-		
-		//Create the message
-		var packer = BytePacker()
-		if let client = client {
-			packer.pack(int: ConnectNHT.serverProxy.rawValue)
-			packer.pack(int: client.id)
-		} else {
-			packer.pack(int: ConnectNHT.serverProxyBroadcast.rawValue)
-		}
-		if isEncrypted {
-			//The content is encrypted
-			packer.pack(byte: -100)
-		} else if supportsEncryption {
-			//We support encryption, but this packet isn't encrypted
-			packer.pack(byte: -101)
-		} else {
-			//We don't support encryption
-			packer.pack(byte: -102)
-		}
-		packer.pack(data: secureData)
-		
-		//Send the message
-		if let onSent = onSent {
-			let promise = eventLoopGroup.next().makePromise(of: Void.self)
-			socket.send([UInt8](packer.data), promise: promise)
-			promise.futureResult.whenSuccess(onSent)
-		} else {
-			socket.send([UInt8](packer.data))
-		}
+
+		let protection: ConnectPayloadProtection = isEncrypted ? .encrypted :
+			(supportsEncryption ? .plaintext : .encryptionDisabled)
+		sendFrame(protection.frame(payload: secureData, to: client?.id), onSent: onSent)
 	}
-	
+
 	func send(pushNotification data: Data, version: Int) {
-		guard let socket = webSocket else { return }
-		
-		//Create the message
-		var packer = BytePacker(capacity: MemoryLayout<Int32>.size * 6 + data.count)
-		packer.pack(int: ConnectNHT.serverNotifyPush.rawValue)
-		packer.pack(int: Int32(version))
-		packer.pack(int: 2)
-		packer.pack(int: CommConst.version)
-		packer.pack(int: CommConst.subVersion)
-		packer.pack(data: data)
-		
-		//Send the message
-		socket.send([UInt8](packer.data))
+		processingQueue.async { [weak self] in
+			guard let self = self, self.isReady else { return }
+			var packer = BytePacker(capacity: MemoryLayout<Int32>.size * 6 + data.count)
+			packer.pack(int: ConnectNHT.serverNotifyPush.rawValue)
+			packer.pack(int: Int32(version))
+			packer.pack(int: 2)
+			packer.pack(int: CommConst.version)
+			packer.pack(int: CommConst.subVersion)
+			packer.pack(data: data)
+			self.sendFrame(packer.data)
+		}
 	}
-	
+
 	func disconnect(client: ClientConnection) {
-		disconnect(clientID: client.id)
+		processingQueue.async { [weak self] in
+			guard let self = self, self.connectionsMap[client.id] === client else { return }
+			self.disconnect(clientID: client.id)
+		}
 	}
-	
+
 	private func disconnect(clientID: Int32) {
-		guard let socket = webSocket else { return }
-		
-		//Create the message
 		var packer = BytePacker(capacity: MemoryLayout<Int32>.size * 2)
 		packer.pack(int: ConnectNHT.serverClose.rawValue)
 		packer.pack(int: clientID)
-		
-		//Send the message
-		socket.send([UInt8](packer.data))
-		
-		//Remove the client
+		sendFrame(packer.data)
 		removeClient(clientID: clientID)
 	}
-	
-	/**
-	 Sets this proxy as registered, such that future requests will not try to re-register this server
-	 */
-	func setRegistered() {
-		idToken = nil
-	}
-	
-	//MARK: Ping timer
-	
-	private func startPingTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		//Cancel the old timer
-		pingTimer?.cancel()
-		
-		//Create the new timer
-		let timer = DispatchSource.makeTimerSource(queue: processingQueue)
-		timer.schedule(deadline: .now() + DataProxyConnect.pingFrequency, repeating: DataProxyConnect.pingFrequency)
-		timer.setEventHandler(handler: onPingTimer)
-		timer.resume()
-		pingTimer = timer
-	}
-	
-	private func stopPingTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		pingTimer?.cancel()
-		pingTimer = nil
-	}
-	
-	private func onPingTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		//Ping
-		webSocket?.sendPing()
-		
-		//Wait for a pong
-		startPingResponseTimer()
-	}
-	
-	private func startPingResponseTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		//Cancel the old timer
-		pingResponseTimer?.cancel()
-		
-		//Create the new timer
-		let timer = DispatchSource.makeTimerSource(queue: processingQueue)
-		timer.schedule(deadline: .now() + DataProxyConnect.pingResponseTimeout, repeating: .never)
-		timer.setEventHandler(handler: onPingResponseTimer)
-		timer.resume()
-		pingResponseTimer = timer
-	}
-	
-	private func stopPingResponseTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		pingResponseTimer?.cancel()
-		pingResponseTimer = nil
-	}
-	
-	private func onPingResponseTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		LogManager.log("Didn't receive a pong response from Connect proxy, disconnecting", level: .info)
-		
-		//Didn't receive a pong from the server in time! Disconnect
-		onWSDisconnect(withCode: .normalClosure)
-		
-		//Disconnect
-		_ = webSocket?.close()
-	}
-	
-	//MARK: Handshake Timer
-	
-	private func startHandshakeTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		//Cancel the old timer
-		handshakeTimer?.cancel()
-		
-		//Create the new timer
-		let timer = DispatchSource.makeTimerSource(queue: processingQueue)
-		timer.schedule(deadline: .now() + ConnectConstants.handshakeTimeout, repeating: .never)
-		timer.setEventHandler(handler: onHandshakeTimer)
-		timer.resume()
-		handshakeTimer = timer
-	}
-	
-	private func stopHandshakeTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		handshakeTimer?.cancel()
-		handshakeTimer = nil
-	}
-	
-	private func onHandshakeTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		//Disconnect
-		_ = webSocket?.close()
-		
-		//Clean up
-		stopHandshakeTimer()
-	}
-	
-	//MARK: Connection recovery timer
-	
-	private func startConnectionRecoveryTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		//Cancel the old timer
-		connectionRecoveryTimer?.cancel()
-		
-		//Wait an exponentially increasing wait period + a random delay
-		let randomOffset: TimeInterval = Double(arc4random()) / Double(UInt32.max)
-		let delay: TimeInterval = pow(2, Double(connectionRecoveryCount)) + randomOffset
-		
-		//Create the new timer
-		//startServer() must be invoked from the main thread
-		let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.main)
-		timer.schedule(deadline: .now() + delay, repeating: .never)
-		timer.setEventHandler(handler: startServer)
-		timer.resume()
-		connectionRecoveryTimer = timer
-		
-		//Add to the attempt counter
-		if connectionRecoveryCount < DataProxyConnect.connectionRecoveryCountMax {
-			connectionRecoveryCount += 1
-		}
-	}
-	
-	private func stopConnectionRecoveryTimer() {
-		//Make sure we're on the processing queue
-		assertDispatchQueue(processingQueue)
-		
-		connectionRecoveryTimer?.cancel()
-		connectionRecoveryTimer = nil
-	}
-	
-	//MARK: Event handling
-	
-	private func onWSConnect() {
-		LogManager.log("Connection to Connect relay opened", level: .info)
-		
-		//Start the ping timer
-		startPingTimer()
-		
-		//Start the handshake timer
-		startHandshakeTimer()
-	}
-	
-	private func onWSDisconnect(withCode code: WebSocketErrorCode) {
-		LogManager.log("Connection to Connect relay lost: \(code)", level: .info)
-		
-		//Stop timers
-		stopPingTimer()
-		stopPingResponseTimer()
-		stopHandshakeTimer()
-		
-		//Update the active state
-		DispatchQueue.main.async { [weak self] in
-			self?.isActive = false
-		}
-		
-		//Map the error code
-		let localError: ServerState
-		switch code {
-			case .normalClosure, .unexpectedServerError:
-				localError = .errorInternet
-			case .protocolError, .policyViolation:
-				localError = .errorConnBadRequest
-			case .unknown(let rawCode):
-				switch rawCode {
-					//Other WebSocket close codes
-					case 1012, //Server error
-						1013, //Service restart
-						1014, //Try again later
-						1015: //Bad gateway
-						localError = .errorInternet
-					//Custom AirMessage codes
-					case ConnectCloseCode.incompatibleProtocol.rawValue:
-						localError = .errorConnOutdated
-					case ConnectCloseCode.accountValidation.rawValue:
-						localError = .errorConnValidation
-					case ConnectCloseCode.serverTokenRefresh.rawValue:
-						localError = .errorConnToken
-					case ConnectCloseCode.noActivation.rawValue:
-						localError = .errorConnActivation
-					case ConnectCloseCode.otherLocation.rawValue:
-						localError = .errorConnAccountConflict
-					default:
-						localError = .errorExternal
-				}
-			default:
-				localError = .errorExternal
-		}
-		
-		//Get if we can automatically recover from this error
-		var isRecoverable = false
-		if localError == .errorInternet || localError == .errorExternal {
-			let isSetupMode = DispatchQueue.main.sync {
-				//Run on main thread to avoid races
-				(NSApplication.shared.delegate as! AppDelegate).isSetupMode
-			}
-			
-			//Don't automatically recover if we're in setup mode
-			isRecoverable = !isSetupMode
-		}
-		
-		if isRecoverable {
-			//Clear the connected clients
-			connectionsLock.withWriteLock {
-				connectionsMap.removeAll()
-			}
-			
-			//Schedule the connection recovery
-			startConnectionRecoveryTimer()
-		}
-		
-		//Notify the delegate
-		delegate?.dataProxy(self, didStopWithState: localError, isRecoverable: isRecoverable)
-	}
-	
+
+	// MARK: - Incoming frames
+
 	private func onWSReceive(data: Data) {
 		do {
 			var messagePacker = BytePacker(from: data)
-			
+
 			//Unpack the message type
 			let messageTypeRaw = try messagePacker.unpackInt()
 			guard let messageType = ConnectNHT(rawValue: messageTypeRaw) else {
 				LogManager.log("Received unknown NHT \(messageTypeRaw) from Connect relay", level: .error)
 				return
 			}
-			
+
+			guard isReady || messageType == .connectionOK else { return }
 			switch messageType {
 				case .connectionOK:
 					completeHandshake()
-					
+
 				case .serverOpen:
 					let clientID = try messagePacker.unpackInt()
 					addClient(clientID: clientID)
-					
+
 				case .serverClose:
 					let clientID = try messagePacker.unpackInt()
 					removeClient(clientID: clientID)
-					
+
 				case .serverProxy:
 					let clientID = try messagePacker.unpackInt()
-					
-					/*
-					 * App-level encryption was added at a later date,
-					 * so we use a hack by checking the first byte of the message.
-					 *
-					 * All message types will have the first byte as 0 or -1,
-					 * so we can check for other values here.
-					 *
-					 * If we find a match, assume that this was intentional from the client.
-					 * Otherwise, backtrack and assume the client doesn't support encryption.
-					 *
-					 * -100 -> The content is encrypted
-					 * -101 -> The content is not encrypted, but the client has encryption enabled
-					 * -102 -> The client has encryption disabled
-					 * Anything else -> The client does not support encryption
-					 */
-					
-					let isSecure, isEncrypted: Bool
+
 					let encryptionValue = try messagePacker.unpackByte()
-					if encryptionValue == -100 {
-						isSecure = true
-						isEncrypted = true
-					} else if encryptionValue == -101 {
-						isSecure = false
-						isEncrypted = false
-					} else if encryptionValue == -102 {
-						isSecure = true
-						isEncrypted = false
-					} else {
+					guard let protection = ConnectPayloadProtection(rawValue: encryptionValue) else {
 						LogManager.log("Received unknown encryption value: \(encryptionValue)", level: .notice)
 						break
 					}
-					
+
 					var payload = try messagePacker.unpackData()
-					
+
 					//Decrypt the data
-					if isEncrypted {
+					if protection == .encrypted {
 						do {
 							payload = try networkDecrypt(data: payload)
 						} catch {
@@ -567,80 +341,57 @@ class DataProxyConnect: DataProxy {
 							break
 						}
 					}
-					
+
 					//Get the client
 					let client = connectionsLock.withReadLock {
 						connectionsMap[clientID]
 					}
-					
+
 					//If the client couldn't be found, disconnect them
 					guard let client = client else {
 						LogManager.log("Received message from unknown client \(clientID) from Connect proxy", level: .notice)
-						
+
 						disconnect(clientID: clientID)
 						break
 					}
-					
-					//Notify the delegate
+
+					let isSecure = protection.allowsSensitiveMessages(passwordConfigured: !PreferencesManager.shared.password.isEmpty)
 					delegate?.dataProxy(self, didReceive: payload, from: client, wasEncrypted: isSecure)
-					
+
 				default: break
 			}
 		} catch {
 			LogManager.log("Failed to unpack message from Connect relay: \(error)", level: .error)
 		}
 	}
-	
-	private func onWSError(error: Error?) {
-		//Ignore if we're not connected
-		guard DispatchQueue.main.sync(execute: { isActive }) else { return }
-		
-		//Log the error
-		if let error = error {
-			LogManager.log("Encountered a WebSocket error: \(error)", level: .notice)
-		} else {
-			LogManager.log("Encountered an unknown WebSocket error", level: .notice)
-		}
-		
-		//Disconnect
-		onWSDisconnect(withCode: .normalClosure)
-	}
-	
-	private func onWSPong() {
-		//Stop the ping response timer
-		stopPingResponseTimer()
-	}
-	
-	//MARK: Message handling
-	
+
 	private func completeHandshake() {
-		//Cancel the handshake timeout timer
-		stopHandshakeTimer()
-		
-		//Reset the failed connection counter
-		connectionRecoveryCount = 0;
-		
-		//Notify the delegate that we're connected
+		guard !isReady else { return }
+		isReady = true
+		handshakeTimer?.cancel()
+		handshakeTimer = nil
+		connectionRecoveryCount = 0
 		delegate?.dataProxyDidStart(self)
 	}
-	
+
 	private func addClient(clientID: Int32) {
+		guard connectionsMap[clientID] == nil else { return }
 		//Create the client
 		let client = ClientConnection(id: clientID)
-		
+
 		//Add the client
 		let connectionCount = connectionsLock.withWriteLock { () -> Int in
 			connectionsMap[clientID] = client
 			return connectionsMap.count
 		}
-		
+
 		//Log the event
 		LogManager.log("Client connected from Connect proxy (\(clientID))", level: .info)
-		
+
 		//Notify the delegate
 		delegate?.dataProxy(self, didConnectClient: client, totalCount: connectionCount)
 	}
-	
+
 	private func removeClient(clientID: Int32) {
 		//Remove the client
 		let (client, connectionCount) = connectionsLock.withWriteLock { () -> (ClientConnection?, Int) in
@@ -648,17 +399,18 @@ class DataProxyConnect: DataProxy {
 			connectionsMap[clientID] = nil
 			return (client, connectionsMap.count)
 		}
-		
+
 		//Make sure the client existed
 		guard let client = client else {
 			LogManager.log("Tried to deregister unknown client \(clientID) via Connect proxy", level: .info)
 			return
 		}
-		
+
 		//Log the event
 		LogManager.log("Client disconnected from Connect proxy (\(clientID))", level: .info)
-		
-		//Notify the delegate
+
+		client.isConnected.value = false
+		client.cancelAllTimers()
 		delegate?.dataProxy(self, didDisconnectClient: client, totalCount: connectionCount)
 	}
 }
